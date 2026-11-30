@@ -1289,3 +1289,16 @@ func TestMCPSaysHowToAskForAReview(t *testing.T) {
 		}
 	}
 }
+
+// "Make a card" with nothing else said is the person's own card for today,
+// unplanned, on their Me board (C1): the server already defaults so, and the
+// tool tells the agent to leave view and zone alone rather than choosing the
+// team's grid or a band nobody asked for.
+func TestMCPCreateCardDefaultsToMeUnplanned(t *testing.T) {
+	surface := toolSurface(t, "create_card")
+	for _, want := range []string{"UNLESS the user said otherwise", "pass neither view nor zone", "unplanned (yellow)"} {
+		if !strings.Contains(surface, want) {
+			t.Errorf("create_card does not say %q", want)
+		}
+	}
+}
