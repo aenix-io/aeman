@@ -19,6 +19,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/aenix-io/aeman/internal/server"
 	"github.com/aenix-io/aeman/pkg/boardservice/boardservicetest"
 	"github.com/aenix-io/aeman/pkg/mcpserver"
 )
@@ -301,11 +302,17 @@ func TestHeadlessHealthzReportsWhetherCommitsAreLanding(t *testing.T) {
 		t.Fatalf("unpushedAgeSeconds = %d, want 600", got.UnpushedAgeSeconds)
 	}
 
-	// G90: a lost data directory is the one degraded state a restart cures,
-	// so it alone is 503 — the body still says why.
-	health = daemonReport(0, 5*time.Minute, errors.New("data directory lost; restart required"))
-	if got := askCode(t, http.StatusServiceUnavailable); got.Status != "degraded" || got.StoreLost == "" {
-		t.Fatalf("a daemon whose store is lost = %+v, want degraded with storeLost", got)
+	// G90: a data directory the daemon is restoring is degraded and 200 —
+	// a restart would only start the restore over.
+	health = daemonReport(0, 5*time.Minute, server.ErrStoreRestoring)
+	if got := ask(t); got.Status != "degraded" || got.StoreLost == "" || got.RestartRequired {
+		t.Fatalf("a daemon restoring its store = %+v, want degraded with storeLost and no restart", got)
+	}
+	// G91: a directory another process took is the one degraded state a
+	// restart cures, so it alone is 503 — the body still says why.
+	health = daemonReport(0, 5*time.Minute, server.ErrStoreTaken)
+	if got := askCode(t, http.StatusServiceUnavailable); got.Status != "degraded" || got.StoreLost == "" || !got.RestartRequired {
+		t.Fatalf("a daemon whose store was taken = %+v, want degraded, storeLost and restartRequired", got)
 	}
 }
 
@@ -324,13 +331,17 @@ func TestDaemonReportAtAndAroundTheThreshold(t *testing.T) {
 	}
 }
 
-// G90 — a daemon whose data directory was removed under it cannot sync or
-// write until it is restarted, whatever its push backlog says; health says
-// degraded and carries the reason.
+// G90/G91 — a daemon whose data directory was removed under it is degraded
+// whatever its push backlog says, and health carries the reason; only a
+// directory another process took asks for a restart.
 func TestDaemonReportCarriesALostStore(t *testing.T) {
-	got := daemonReport(0, 5*time.Minute, errors.New("store removed; restart required"))
-	if got.Status != "degraded" || got.StoreLost != "store removed; restart required" {
-		t.Fatalf("a lost store = %+v, want degraded with the reason", got)
+	got := daemonReport(0, 5*time.Minute, server.ErrStoreRestoring)
+	if got.Status != "degraded" || got.StoreLost != server.ErrStoreRestoring.Error() || got.RestartRequired {
+		t.Fatalf("a store being restored = %+v, want degraded with the reason and no restart", got)
+	}
+	got = daemonReport(0, 5*time.Minute, server.ErrStoreTaken)
+	if got.Status != "degraded" || got.StoreLost != server.ErrStoreTaken.Error() || !got.RestartRequired {
+		t.Fatalf("a store another process took = %+v, want degraded, the reason and restartRequired", got)
 	}
 	if got := daemonReport(0, 5*time.Minute, nil); got.StoreLost != "" {
 		t.Fatalf("a healthy store carries storeLost %q", got.StoreLost)
@@ -353,8 +364,8 @@ func TestBackendHealthReadsTheStoreOnEveryCall(t *testing.T) {
 	if got := health(); got.Status != "ok" || got.StoreLost != "" {
 		t.Fatalf("a healthy backend = %+v, want ok", got)
 	}
-	st.lost = errors.New("store removed; restart required")
-	if got := health(); got.Status != "degraded" || got.StoreLost != "store removed; restart required" {
+	st.lost = server.ErrStoreRestoring
+	if got := health(); got.Status != "degraded" || got.StoreLost != server.ErrStoreRestoring.Error() {
 		t.Fatalf("a backend that lost its store = %+v, want degraded with the reason", got)
 	}
 	st.lost, st.age = nil, 10*time.Minute

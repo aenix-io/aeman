@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { healthNotice } from "./health";
+import { healthNotice, type HealthStatus } from "./health";
 
 describe("healthNotice", () => {
   it("is silent while the server is healthy or unknown", () => {
@@ -32,17 +32,32 @@ describe("healthNotice", () => {
     );
   });
 
-  // G90: a server that lost its data directory refuses every change until it
-  // is restarted. Saying "saved locally" there would be false: nothing is.
-  it("says a lost data directory refuses changes, never that they are saved", () => {
+  // G91: a server whose data directory another process took refuses every
+  // change until it is restarted. Saying "saved locally" there would be
+  // false: nothing is.
+  it("says a taken data directory refuses changes, never that they are saved", () => {
     const lost = {
       status: "degraded",
       unpushedAgeSeconds: 600,
-      storeLost: "data directory lost; restart required",
+      storeLost: "data directory taken by another process; restart required",
+      restartRequired: true,
     };
     expect(healthNotice(lost)).toBe(
-      "The server lost its data directory: changes are refused until it is restarted",
+      "Another process took the server's data directory: changes are refused until the server is restarted",
     );
-    expect(healthNotice({ status: "degraded", storeLost: "x" })).not.toContain("saved locally");
+    expect(healthNotice({ status: "degraded", storeLost: "x", restartRequired: true })).not.toContain("saved locally");
+  });
+
+  // G90: a data directory the server is restoring needs nothing from anyone;
+  // the banner says changes wait for a moment, not that a restart is due.
+  it("says a lost data directory is being restored", () => {
+    const restoring: HealthStatus = {
+      status: "degraded",
+      storeLost: "data directory lost; restoring it, retry shortly",
+    };
+    expect(healthNotice(restoring)).toBe(
+      "The server is restoring its data directory: a change may be refused for a moment",
+    );
+    expect(healthNotice(restoring)).not.toContain("restart");
   });
 });

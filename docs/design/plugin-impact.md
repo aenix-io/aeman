@@ -85,6 +85,7 @@ One action = one commit per touched repository. The message is a summary line, a
 ```
 Aeman-Action: <name>            # the action: update, create, delete, move, carry-over, note, …
 Aeman-Action-Id: <ulid>         # shared by every commit of one action, across repositories
+Aeman-Group: <ulid>             # optional: the server's write-group run; a rerun after a lost clone skips a repository that has it
 Aeman-Actor: <login>            # absent when the server acted on its own behalf
 Aeman-Cards: <id> <id> …        # every card the commit touched
 Aeman-Change: <card> <kind> <from> <to>   # one per change the file diff cannot express; "-" = empty

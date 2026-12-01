@@ -61,6 +61,12 @@ type gitOptions struct {
 type gitDomain struct {
 	gitstore.Domain
 	remote gitstore.Remote
+	// restore is how its clone is made again (restore.go); nil for a store
+	// that has no directory to make it in.
+	restore *domainRestore
+	// lostPending: lost, not restored yet — found so by findLost, or every
+	// domain once the lock was lost (restore). Under lostMu or the active restore.
+	lostPending bool
 }
 
 // gitSync is the per-store sync state.
@@ -78,74 +84,42 @@ type gitSync struct {
 	// clobbering the other replica's fields.
 	applyMu sync.Mutex
 
+	// remoteMu keeps syncNow's network operations and their adoption out of
+	// a clone's replacement. Ordinary commits do not wait for the network.
+	remoteMu sync.Mutex
+
 	// asOf keeps the boards of past days (and paces the deepen behind them);
 	// see asofcache.go.
 	asOf *asOfCache
 
-	// lostMu, not mu: storeLost stats files on each sync, maintenance pass
-	// and healthz, and has no business waiting on, or holding up, the push
-	// state.
+	// lostMu guards loss detection and retry state, never network work.
 	lock   *dataLock
 	lostMu sync.Mutex
 	// lost is what storeLost latched; atomic because every repository's
 	// guard reads it, and storeLost holds lostMu while CheckStore runs the
 	// guard.
 	lost atomic.Pointer[error]
+	// restoreErr is the last failed restore, retried after retryAt with a
+	// pause that grows to restoreRetryMax; all three under lostMu.
+	restoreErr error
+	retryAt    time.Time
+	backoff    time.Duration
+	// restoring and restoreFailed are the same state for the health
+	// endpoints, which do not take lostMu.
+	restoring, restoreFailed atomic.Bool
+	// onRestored re-reads the boards after a restore.
+	onRestored func()
+	// restored counts the restores that succeeded (restoreGen).
+	restored atomic.Int64
+	// stop ends the sync and maintenance loops and waits for them; Close
+	// calls it.
+	stop func()
 
-	mu          sync.Mutex
-	lastPushErr error
-	pushTimer   *time.Timer
-	pushing     bool
-}
-
-// storeLost reports a data directory removed under the running process: a
-// clone without its HEAD, or a lock file that is no longer the one this
-// process holds. The process cannot repair either — the refs are gone,
-// or the path now belongs to another process — so the answer is kept until
-// restart, and the operator is told once, at ERROR, instead of every tick.
-func (g *gitSync) storeLost() error {
-	g.lostMu.Lock()
-	defer g.lostMu.Unlock()
-	if err := g.latched(); err != nil {
-		return err
-	}
-	err, args := g.lock.Lost(), []any{}
-	if err == nil {
-		for _, d := range g.domains {
-			if e := d.Repo.CheckStore(); errors.Is(e, gitstore.ErrStoreLost) {
-				err, args = e, []any{"domain", d.Name}
-				break
-			}
-		}
-	}
-	if err == nil {
-		return nil
-	}
-	lost := fmt.Errorf("%w; restart required", err)
-	g.lost.Store(&lost)
-	g.log.Error("the data directory was removed under this process; sync and writes stopped, restart required", append(args, "err", err)...)
-	return lost
-}
-
-// errStoreLostPublic is storeLost as the health endpoints say it: they
-// answer without a login, so the path stays in the ERROR log line.
-var errStoreLostPublic = errors.New("data directory lost; restart required")
-
-func (g *gitSync) storeLostPublic() error {
-	if g.storeLost() != nil {
-		return errStoreLostPublic
-	}
-	return nil
-}
-
-// refuseLost is the request doors' check (G90): a write is refused before it
-// is applied, never accepted and rolled back by the drain. A nil backend, the
-// in-memory store, has no directory to lose.
-func (b *storeBackend) refuseLost() error {
-	if b == nil || b.git == nil {
-		return nil
-	}
-	return b.git.storeLostPublic()
+	mu            sync.Mutex
+	journalWarned bool
+	lastPushErr   error
+	pushTimer     *time.Timer
+	pushing       bool
 }
 
 // latched is what storeLost found, or nil until it finds something.
@@ -189,11 +163,24 @@ func newGitBackend(store *boardStore, domains []gitDomain, opts gitOptions) *sto
 		d.Repo.SetStoreGuard(g.guard)
 	}
 	be := &storeBackend{inner: mb, store: store, git: g}
+	g.onRestored = func() {
+		for _, k := range be.store.keys() {
+			if err := be.reloadFromTip(context.Background(), be.store.entry(k)); err != nil {
+				g.log.Warn("re-read the board after a restore", "board", k, "err", err)
+			}
+		}
+	}
+	loops, cancel := context.WithCancel(context.Background())
+	var running sync.WaitGroup
+	g.stop = func() {
+		cancel()
+		running.Wait()
+	}
 	if opts.SyncInterval > 0 {
-		go be.runSync(context.Background(), opts.SyncInterval)
+		running.Go(func() { be.runSync(loops, opts.SyncInterval) })
 	}
 	if opts.MaintainEvery > 0 {
-		go be.runMaintain(context.Background(), opts.MaintainEvery)
+		running.Go(func() { be.runMaintain(loops, opts.MaintainEvery) })
 	}
 	return be
 }
@@ -235,7 +222,7 @@ func (g *gitSync) scopeFor(ctx context.Context, op pendingOp) (context.Context, 
 	if name == "" {
 		name = "write"
 	}
-	act := gitstore.Action{Name: name, ID: op.action.ID, Actor: op.actor, At: time.Now(), Summary: op.desc}
+	act := gitstore.Action{Name: name, ID: op.action.ID, Actor: op.actor, At: time.Now(), Summary: op.desc, Group: op.group, RerunSince: op.rerunSince}
 	if act.Summary == "" {
 		act.Summary = name
 	}
@@ -274,7 +261,10 @@ func (b *storeBackend) execGroup(ctx context.Context, e *boardEntry, first pendi
 	}
 	for {
 		e.mu.Lock()
-		if len(e.pending) == 0 || !sameAction(first, e.pending[0]) || time.Now().Before(e.pending[0].notBefore) {
+		// A rerun takes exactly its first run's ops (retryAfterRestore
+		// marked them with its group), never ops that missed that run.
+		if len(e.pending) == 0 || !sameAction(first, e.pending[0]) || time.Now().Before(e.pending[0].notBefore) ||
+			(!first.rerunSince.IsZero() && e.pending[0].group != first.group) {
 			e.mu.Unlock()
 			break
 		}
@@ -432,6 +422,8 @@ func (b *storeBackend) syncNow(ctx context.Context, key string) error {
 		g.mu.Unlock()
 	}()
 
+	g.remoteMu.Lock()
+	defer g.remoteMu.Unlock()
 	e := b.store.entry(key)
 	for attempt := 0; ; attempt++ {
 		rejected, tip, err := g.pushAll(ctx)
@@ -450,7 +442,33 @@ func (b *storeBackend) syncNow(ctx context.Context, key string) error {
 		// Backoff with jitter so two replicas do not lock-step.
 		time.Sleep(time.Duration(rand.IntN(50)+10*attempt) * time.Millisecond) //nolint:gosec // jitter, not security
 	}
-	return b.adoptRemote(ctx, e)
+	err := b.adoptRemote(ctx, e)
+	g.reportJournal()
+	return err
+}
+
+// reportJournal says, once per streak, that a domain's journal could not be
+// rewritten after a push, rebase or reset: the journal is still correct —
+// a replay drops what landed — but the next commit will be refused, and the
+// state directory is the operator's to fix.
+func (g *gitSync) reportJournal() {
+	var failed error
+	for i := range g.domains {
+		if err := g.domains[i].Repo.JournalErr(); err != nil {
+			failed = err
+			break
+		}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch {
+	case failed != nil && !g.journalWarned:
+		g.journalWarned = true
+		g.log.Warn("the journal of unpushed writes cannot be written; new writes will be refused until it can", "err", failed)
+	case failed == nil && g.journalWarned:
+		g.journalWarned = false
+		g.log.Info("the journal of unpushed writes is written again")
+	}
 }
 
 // pushAll pushes every domain with unpushed commits. It returns the first
@@ -645,13 +663,7 @@ func (b *storeBackend) runSync(ctx context.Context, interval time.Duration) {
 			if b.git.storeLost() != nil {
 				continue
 			}
-			b.store.mu.Lock()
-			keys := make([]string, 0, len(b.store.entries))
-			for k := range b.store.entries {
-				keys = append(keys, k)
-			}
-			b.store.mu.Unlock()
-			for _, k := range keys {
+			for _, k := range b.store.keys() {
 				// Every tick is BOUNDED. It holds the apply lock across a
 				// network fetch, and the queue's commits need that lock, so
 				// a fetch that never returns — a laptop that slept, a
@@ -745,19 +757,7 @@ func deepenSince(truncated, created time.Time, maxBack time.Duration, now time.T
 // runMaintain is the maintenance ticker: every interval, one pass per known
 // board.
 func (b *storeBackend) runMaintain(ctx context.Context, every time.Duration) {
-	pass := func() {
-		b.store.mu.Lock()
-		keys := make([]string, 0, len(b.store.entries))
-		for k := range b.store.entries {
-			keys = append(keys, k)
-		}
-		b.store.mu.Unlock()
-		for _, k := range keys {
-			if _, err := b.maintainNow(ctx, k); err != nil && !errors.Is(err, context.Canceled) {
-				b.git.log.Warn("maintenance", "board", k, "err", err)
-			}
-		}
-	}
+	pass := func() { b.maintainPass(ctx) }
 	// A pass once the initial load has settled, then on every interval. Packing
 	// only at the interval let the store bloat without bound whenever the
 	// process turned over faster than it (see startupMaintainDelay): go-git
@@ -778,6 +778,21 @@ func (b *storeBackend) runMaintain(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			pass()
+		}
+	}
+}
+
+// maintainPass runs maintenance over every board the store holds.
+func (b *storeBackend) maintainPass(ctx context.Context) {
+	// A directory another process took is never ours again, and the latch
+	// was said once, at ERROR; a restore that keeps failing says each try
+	// at ERROR. An hourly warning would only repeat either.
+	if b.git.latched() != nil || b.git.restoreFailed.Load() {
+		return
+	}
+	for _, k := range b.store.keys() {
+		if _, err := b.maintainNow(ctx, k); err != nil && !errors.Is(err, context.Canceled) {
+			b.git.log.Warn("maintenance", "board", k, "err", err)
 		}
 	}
 }
