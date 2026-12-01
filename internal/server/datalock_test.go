@@ -294,3 +294,99 @@ func TestADataLockIsLostOnlyWhenItKnows(t *testing.T) {
 		t.Fatalf("a data path turned into a file = %v, want errDataDirLost", err)
 	}
 }
+
+// The data directory is a cache: removed whole, its lock file goes with it.
+// A claim whose file is gone takes a new one at the same path and holds the
+// directory again; the claim value is the same one every holder has.
+func TestADataLockReclaimsADirectoryRemovedUnderIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the lock is opened without sharing: the directory cannot be removed while held")
+	}
+	dir := filepath.Join(t.TempDir(), "data")
+	l, err := lockDataDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(l.Lost(), errDataDirLost) {
+		t.Fatal("the claim does not know its directory was removed")
+	}
+
+	if err := l.Reclaim(); err != nil {
+		t.Fatalf("reclaim a removed directory: %v", err)
+	}
+	if err := l.Lost(); err != nil {
+		t.Fatalf("the reclaimed claim still reports lost: %v", err)
+	}
+	if _, err := lockDataDir(dir); !strings.Contains(fmtErr(err), "already using") {
+		t.Fatalf("a second process took the reclaimed directory: %v", err)
+	}
+}
+
+// G91 stays: a lock file another live process holds is that process's
+// directory now. Reclaim refuses and this claim stays lost.
+func TestADataLockDoesNotReclaimAFileAnotherProcessHolds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the lock is opened without sharing: the file cannot be removed while held")
+	}
+	dir := t.TempDir()
+	l, err := lockDataDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	if err := os.Remove(filepath.Join(dir, "lock")); err != nil {
+		t.Fatal(err)
+	}
+	newcomer, err := lockDataDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = newcomer.Close() })
+
+	if err := l.Reclaim(); !errors.Is(err, errDataDirTaken) {
+		t.Fatalf("reclaim a file another process holds = %v, want errDataDirTaken", err)
+	}
+	if !errors.Is(l.Lost(), errDataDirLost) {
+		t.Fatal("a refused reclaim made the claim look held")
+	}
+}
+
+// A replaced file nobody holds — a process that took it and has since
+// exited — is free: reclaiming it is a start that found the directory free.
+func TestADataLockReclaimsAReplacedFileNobodyHolds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the lock is opened without sharing: the file cannot be removed while held")
+	}
+	dir := t.TempDir()
+	l, err := lockDataDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	if err := os.Remove(filepath.Join(dir, "lock")); err != nil {
+		t.Fatal(err)
+	}
+	gone, err := lockDataDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = gone.Close()
+
+	if err := l.Reclaim(); err != nil {
+		t.Fatalf("reclaim a file nobody holds: %v", err)
+	}
+	if err := l.Lost(); err != nil {
+		t.Fatalf("the reclaimed claim still reports lost: %v", err)
+	}
+}
+
+func fmtErr(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	return err.Error()
+}

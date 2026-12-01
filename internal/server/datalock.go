@@ -13,12 +13,14 @@ import (
 	"time"
 )
 
-// The data directory is not a cache: it holds the board's clones, and a
-// clone is a set of files that a fetch, a rebase and a push all write into.
-// Two processes pointed at one --data quietly ruin each other's state, so
-// the PROCESS takes an exclusive claim on <data>/lock and holds it for as
-// long as it runs; a second start is refused with the shape that shares one
-// process instead.
+// The data directory holds the board's clones, and a clone is a set of
+// files that a fetch, a rebase and a push all write into. It may be removed
+// whole — it is a cache, and the default one lives where the system cleans
+// — and the process makes it again (Reclaim, then a fresh clone). What it
+// must never be is shared: two processes pointed at one --data quietly ruin
+// each other's state, so the PROCESS takes an exclusive claim on <data>/lock
+// and holds it for as long as it runs; a second start is refused with the
+// shape that shares one process instead.
 //
 // The process, not the store: a start whose board cannot be opened because
 // the GitHub App is not installed yet stays up serving a setup page, having
@@ -42,6 +44,10 @@ type dataLock struct {
 
 // errDataDirLost is a claim whose lock file is no longer the one at its path.
 var errDataDirLost = errors.New("the data directory was removed while this process held it")
+
+// errDataDirTaken is a lost claim whose path another live process now holds:
+// the directory is that process's, and only a restart gets it back.
+var errDataDirTaken = errors.New("another aeman process took the data directory after it was removed")
 
 // Lost reports errDataDirLost when the file at the lock's path is not the
 // one this claim holds: the directory was removed, and perhaps another
@@ -70,6 +76,35 @@ func (l *dataLock) Lost() error {
 	if gone || (err == nil && !os.SameFile(held, now)) {
 		return fmt.Errorf("%w: %s", errDataDirLost, l.path)
 	}
+	return nil
+}
+
+// Reclaim takes the claim again at the same path after its file was removed
+// or replaced, so every holder of this claim holds the directory again. A
+// file another live process holds is refused with errDataDirTaken and the
+// claim stays lost; a file nobody holds is free, and is taken.
+func (l *dataLock) Reclaim() error {
+	if l == nil || runtime.GOOS == "windows" || l.Lost() == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return fmt.Errorf("%w: %s", errDataDirLost, l.path)
+	}
+	if err := os.MkdirAll(filepath.Dir(l.path), 0o750); err != nil {
+		return fmt.Errorf("data dir: %w", err)
+	}
+	f, err := acquireLock(l.path)
+	if errors.Is(err, errLockHeld) {
+		return fmt.Errorf("%w: %s", errDataDirTaken, l.path)
+	}
+	if err != nil {
+		return fmt.Errorf("lock the data dir: %w", err)
+	}
+	old := l.f
+	l.f = f
+	_ = old.Close()
 	return nil
 }
 
