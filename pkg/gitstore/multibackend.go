@@ -772,6 +772,15 @@ func (mb *MultiBackend) SetZone(ctx context.Context, bd board.Board, card board.
 
 // SetPersonCapacity writes in the PRIMARY: people are the board's, not a
 // domain's, and users/<login>.yaml lives where the board is named.
+// SetAccess writes the access policy, which lives in the primary.
+func (mb *MultiBackend) SetAccess(ctx context.Context, bd board.Board, p *board.Policy) error {
+	be, err := mb.backend(mb.primary())
+	if err != nil {
+		return err
+	}
+	return be.SetAccess(ctx, bd, p)
+}
+
 func (mb *MultiBackend) SetPersonCapacity(ctx context.Context, bd board.Board, login string, points int) error {
 	be, err := mb.backend(mb.primary())
 	if err != nil {

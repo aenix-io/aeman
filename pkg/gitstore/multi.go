@@ -139,7 +139,8 @@ func stamp(s *Snapshot, domain string) {
 // merge folds the parts into one snapshot.
 func merge(parts []Snapshot) Snapshot {
 	// People and customers are declared in the primary.
-	out := Snapshot{Board: parts[0].Board, Users: parts[0].Users, Customers: parts[0].Customers}
+	out := Snapshot{Board: parts[0].Board, Users: parts[0].Users, Customers: parts[0].Customers,
+		AccessPolicy: parts[0].AccessPolicy, AccessTeams: parts[0].AccessTeams}
 	for _, p := range parts {
 		out.Unknown = append(out.Unknown, p.Unknown...)
 		out.Broken = append(out.Broken, p.Broken...)

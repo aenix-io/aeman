@@ -276,6 +276,10 @@ func mergeByKind(p string, base, ours, theirs []byte) (merged []byte, same, merg
 		return mergeTyped(base, ours, theirs, DecodeCustomer, EncodeCustomer)
 	case PathBoard:
 		return mergeTyped(base, ours, theirs, DecodeBoard, EncodeBoard)
+	case PathAccessPolicy:
+		return mergeTyped(base, ours, theirs, DecodeAccessPolicy, EncodeAccessPolicy)
+	case PathAccessTeam:
+		return mergeTyped(base, ours, theirs, DecodeAccessTeam, EncodeAccessTeam)
 	default:
 		return nil, false, false
 	}

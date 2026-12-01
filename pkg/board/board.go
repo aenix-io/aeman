@@ -270,6 +270,12 @@ type Board struct {
 	// an empty map is "nothing undone on the whole board", not "judge on the
 	// part you can see" (N4).
 	JudgedWhole bool `json:"-"`
+	// Access is the board's access policy (docs/design/access.md): who may
+	// sign in, who administers, and what each team's members may do. Nil is
+	// no policy — the board is open to everyone the forge lets in, as it
+	// always was. A visitor's projection (VisibleTo) keeps it, so a write is
+	// decided off the same policy the read was. Never serialised.
+	Access *Policy `json:"-"`
 }
 
 // Customer is one entry of the board's customer roster: who the work is for.

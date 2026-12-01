@@ -17,6 +17,30 @@ func IsStateTitle(title string) bool {
 // team's order slot and sprint pointer do not. An entry with no recorded
 // domain belongs to the primary. The input is not modified.
 func Visible(b Board, primary string, readable func(domain string) bool) Board {
+	return project(b, primary, readable, nil, nil)
+}
+
+// VisibleTo is Visible narrowed by the board's access policy for one login
+// (docs/design/access.md): of the readable domains' cards, those the policy
+// lets the login view — each decided on the WHOLE board, where its team and
+// its place are known — and of their teams, those the login may see. With
+// no policy it is Visible. The policy rides the projection, so a write is
+// decided off the policy the read was.
+func VisibleTo(b Board, primary string, readable func(domain string) bool, login string) Board {
+	p := b.Access
+	if p == nil || p.Admin(login) {
+		return Visible(b, primary, readable)
+	}
+	ix := NewIndex(b)
+	return project(b, primary, readable,
+		func(c Card) bool { return p.CanCard(login, ix, c, VerbView) },
+		func(team string) bool { return p.TeamVisible(login, team) })
+}
+
+// project is the shared body: a card is kept when its domain is readable
+// and keep (if any) says so, a team when its domain is readable and team
+// (if any) says so.
+func project(b Board, primary string, readable func(domain string) bool, keep func(Card) bool, team func(string) bool) Board {
 	can := func(d string) bool {
 		if d == "" {
 			d = primary
@@ -24,9 +48,10 @@ func Visible(b Board, primary string, readable func(domain string) bool) Board {
 		return readable(d)
 	}
 	entry := func(id string) bool { return can(b.Domains[id]) }
+	seesTeam := func(name, id string) bool { return entry(id) && (team == nil || team(name)) }
 
 	v := b
-	v.Cards = filterCards(b.Cards, func(c Card) bool { return can(c.Domain) })
+	v.Cards = filterCards(b.Cards, func(c Card) bool { return can(c.Domain) && (keep == nil || keep(c)) })
 	// What a visitor cannot read still locks what they can (N4): the whole
 	// board's blocker count is recorded for every kept card that has any,
 	// so the resource can count the ones it cannot name.
@@ -60,23 +85,29 @@ func Visible(b Board, primary string, readable func(domain string) bool) Board {
 
 	v.TeamOrder = nil
 	v.SprintStates = map[string]SprintState{}
-	for _, team := range b.TeamOrder {
-		st, ok := b.SprintStates[team]
-		if ok && !entry(st.ItemID) {
+	hiddenEntry := map[string]bool{}
+	for _, name := range b.TeamOrder {
+		st, ok := b.SprintStates[name]
+		if ok && !seesTeam(name, st.ItemID) {
 			continue
 		}
-		v.TeamOrder = append(v.TeamOrder, team)
+		if !ok && team != nil && !team(name) {
+			continue
+		}
+		v.TeamOrder = append(v.TeamOrder, name)
 	}
-	for team, st := range b.SprintStates {
-		if entry(st.ItemID) {
-			v.SprintStates[team] = st
+	for name, st := range b.SprintStates {
+		if seesTeam(name, st.ItemID) {
+			v.SprintStates[name] = st
+		} else if entry(st.ItemID) {
+			hiddenEntry[st.ItemID] = true
 		}
 	}
 
 	if b.Domains != nil {
 		v.Domains = map[string]string{}
 		for id, d := range b.Domains {
-			if can(d) {
+			if can(d) && !hiddenEntry[id] {
 				v.Domains[id] = d
 			}
 		}

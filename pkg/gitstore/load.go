@@ -43,6 +43,11 @@ type Snapshot struct {
 	// Customers are the primary's customers/<id>.yaml files: the board's
 	// customer roster (docs/design/ownership.md). Only the primary's count.
 	Customers []Customer
+	// AccessPolicy is the primary's access/policy.yaml, nil when there is
+	// none; AccessTeams its access/teams/<id>.yaml entries. Only the
+	// primary's count (docs/design/access.md).
+	AccessPolicy *AccessPolicyFile
+	AccessTeams  []AccessTeam
 }
 
 // Customer is one customers/<id>.yaml.
@@ -269,6 +274,16 @@ func (l *loader) file(p string, data []byte) error {
 		var f UserFile
 		if f, err = DecodeUser(data); err == nil {
 			l.s.Users = append(l.s.Users, User{Login: ids[0], Capacity: f.Capacity, Created: f.Created})
+		}
+	case PathAccessPolicy:
+		var f AccessPolicyFile
+		if f, err = DecodeAccessPolicy(data); err == nil {
+			l.s.AccessPolicy = &f
+		}
+	case PathAccessTeam:
+		var f AccessTeamFile
+		if f, err = DecodeAccessTeam(data); err == nil {
+			l.s.AccessTeams = append(l.s.AccessTeams, AccessTeam{ID: ids[0], AccessTeamFile: f})
 		}
 	default:
 		l.s.Unknown = append(l.s.Unknown, p)
