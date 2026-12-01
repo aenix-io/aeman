@@ -106,6 +106,8 @@ A tool that edits the repository directly (a plugin driving `git` itself) must r
 
 ## Contract changes in this line
 
+**An on-disk `gitstore.Repo` writes an `aeman-store` file into its git directory** (`Options.Dir`): a token naming that store, written by `Clone`, `Init` and `Open` when the directory has a `HEAD` and no token yet. When the directory was cloned again (the token differs) before an operation finishes, it writes no ref or shallow list there: a push returns nil without moving the tracking ref; a fetch or deepen returns `ErrStoreLost` when it has a tip or shallow list to write, and a deepen with nothing to write returns nil. A failed transfer's cleanup leaves that clone's temporary packs alone. In one narrow case (the directories kept, a whole clone made during the transfer) its pack may still land there, adding valid objects nothing names. Git ignores the file. A directory the token cannot be written to keeps only the `Adopt` generation check.
+
 **`Service.Remove` also takes a `board.View`** — the BOARD the × was made from
 (`/api/v1/views/{view}/cards/{uid}/actions/remove` over HTTP). It is a compile
 break with a rule behind it: `board.ViewMe` gets the NARROW × the Me board

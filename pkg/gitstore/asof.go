@@ -58,7 +58,7 @@ func commitAsOf(r *Repo, at time.Time) (plumbing.Hash, bool, error) {
 	}
 	h := start
 	for {
-		c, err := object.GetCommit(r.s, h)
+		c, err := object.GetCommit(r.st(), h)
 		if err != nil {
 			return plumbing.ZeroHash, false, err
 		}
@@ -235,7 +235,7 @@ func morningOf(r *Repo, day []*object.Commit) (plumbing.Hash, bool, error) {
 
 // treeAt is a commit's tree.
 func treeAt(r *Repo, h plumbing.Hash) (*object.Tree, error) {
-	c, err := object.GetCommit(r.s, h)
+	c, err := object.GetCommit(r.st(), h)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +362,7 @@ func stillIn(t *object.Tree, id string) bool {
 // cardIDsAt lists the cards a commit's tree holds, by their paths alone: a
 // card's id IS its file name, so nothing is read but the trees.
 func cardIDsAt(r *Repo, h plumbing.Hash) (map[string]bool, error) {
-	c, err := object.GetCommit(r.s, h)
+	c, err := object.GetCommit(r.st(), h)
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +398,7 @@ func cardAt(r *Repo, h plumbing.Hash, id string) (board.Card, bool, error) {
 	if err != nil {
 		return board.Card{}, false, err
 	}
-	c, err := object.GetCommit(r.s, h)
+	c, err := object.GetCommit(r.st(), h)
 	if err != nil {
 		return board.Card{}, false, err
 	}
@@ -436,7 +436,7 @@ func commitsOfDay(r *Repo, from, to time.Time) ([]*object.Commit, map[string]int
 	touched := map[string]int{}
 	h := r.Head()
 	for !h.IsZero() {
-		c, err := object.GetCommit(r.s, h)
+		c, err := object.GetCommit(r.st(), h)
 		if err != nil {
 			return nil, nil, err
 		}

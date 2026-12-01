@@ -71,7 +71,7 @@ func MigrateSchema(r *Repo) (bool, error) {
 	// The rewrites ride the same commit as the marker: a replica that reads
 	// the new marker reads the new shape, never one without the other.
 	if head := r.Head(); !head.IsZero() {
-		c, err := object.GetCommit(r.s, head)
+		c, err := object.GetCommit(r.st(), head)
 		if err != nil {
 			return false, err
 		}

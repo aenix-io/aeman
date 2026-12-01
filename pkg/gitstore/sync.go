@@ -80,6 +80,7 @@ func Clone(ctx context.Context, s storage.Storer, remote Remote, opts Options, d
 		}
 		return nil, fmt.Errorf("gitstore: clone %s: %w", remote.URL, err)
 	}
+	r.token = r.claimStore()
 	return r, nil
 }
 
@@ -91,7 +92,7 @@ func (r *Repo) tracking() plumbing.ReferenceName {
 // RemoteTip is the last known tip of the remote's branch (zero if never
 // fetched or pushed).
 func (r *Repo) RemoteTip() plumbing.Hash {
-	ref, err := r.s.Reference(r.tracking())
+	ref, err := r.st().Reference(r.tracking())
 	if err != nil {
 		return plumbing.ZeroHash
 	}
@@ -103,6 +104,7 @@ func (r *Repo) RemoteTip() plumbing.Hash {
 // whether it moved since the last fetch or push. The local branch is not
 // touched.
 func (r *Repo) Fetch(ctx context.Context, remote Remote) (plumbing.Hash, bool, error) {
+	gen := r.gen.Load()
 	before := r.RemoteTip()
 	tip, err := r.uploadPack(ctx, remote, func(req *packp.UploadPackRequest, tip plumbing.Hash) bool {
 		if tip == before {
@@ -117,11 +119,33 @@ func (r *Repo) Fetch(ctx context.Context, remote Remote) (plumbing.Hash, bool, e
 		return plumbing.ZeroHash, false, fmt.Errorf("gitstore: fetch: %w", err)
 	}
 	if tip != before {
-		if err := r.s.SetReference(plumbing.NewHashReference(r.tracking(), tip)); err != nil {
+		if err := r.setFetchedTip(tip, gen); err != nil {
 			return plumbing.ZeroHash, false, err
 		}
 	}
 	return tip, tip != before, nil
+}
+
+// setFetchedTip records a fetched tip, unless the store the fetch ran on was
+// replaced meanwhile (see markPushed): the pack went to the old storer, and
+// the new store would name a tip it does not hold.
+func (r *Repo) setFetchedTip(tip plumbing.Hash, gen uint64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.sameStore(gen); err != nil {
+		return fmt.Errorf("gitstore: fetch: %w", err)
+	}
+	return r.st().SetReference(plumbing.NewHashReference(r.tracking(), tip))
+}
+
+// sameStore refuses a write for an operation that started on generation gen
+// once the store was adopted away or its directory holds another clone: the
+// old storer reads and writes at the same path. Under mu or packMu.
+func (r *Repo) sameStore(gen uint64) error {
+	if r.gen.Load() != gen || r.replacedOnDisk() {
+		return fmt.Errorf("%w: %s", ErrStoreLost, r.dir)
+	}
+	return nil
 }
 
 // DeepenSince fetches, into a shallow clone, every commit of the remote's
@@ -135,7 +159,9 @@ func (r *Repo) DeepenSince(ctx context.Context, remote Remote, since time.Time) 
 		}
 		return true
 	})
-	if err != nil {
+	// Nothing newer than since to send — go-git's own fetch reads this as
+	// up to date too.
+	if err != nil && !errors.Is(err, transport.ErrEmptyUploadPackRequest) {
 		return fmt.Errorf("gitstore: deepen: %w", err)
 	}
 	return nil
@@ -146,6 +172,7 @@ func (r *Repo) DeepenSince(ctx context.Context, remote Remote, since time.Time) 
 // the transfer — store the pack, apply shallow and unshallow lines. It
 // returns the remote's tip.
 func (r *Repo) uploadPack(ctx context.Context, remote Remote, build func(*packp.UploadPackRequest, plumbing.Hash) bool) (tip plumbing.Hash, err error) {
+	gen := r.gen.Load()
 	if err := r.CheckStore(); err != nil {
 		return plumbing.ZeroHash, err
 	}
@@ -190,7 +217,7 @@ func (r *Repo) uploadPack(ctx context.Context, remote Remote, build func(*packp.
 			}
 		}
 	}
-	shallows, err := r.s.Shallow()
+	shallows, err := r.st().Shallow()
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}
@@ -209,11 +236,19 @@ func (r *Repo) uploadPack(ctx context.Context, remote Remote, build func(*packp.
 	if req.Capabilities.Supports(capability.Sideband64k) {
 		body = sideband.NewDemuxer(sideband.Sideband64k, resp)
 	}
-	if err := r.storePack(body); err != nil {
+	// One hold of packMu: Adopt swaps the store under it. The directory can
+	// still be cloned again during the transfer, so the shallow list is
+	// checked against the store as well as the pack.
+	r.packMu.Lock()
+	defer r.packMu.Unlock()
+	if err := r.sameStore(gen); err != nil {
+		return plumbing.ZeroHash, err
+	}
+	if err := r.storePackLocked(body, gen); err != nil {
 		return plumbing.ZeroHash, err
 	}
 	if len(resp.Shallows) > 0 || len(resp.Unshallows) > 0 {
-		if err := r.applyShallows(resp.Shallows, resp.Unshallows); err != nil {
+		if err := r.applyShallows(gen, resp.Shallows, resp.Unshallows); err != nil {
 			return plumbing.ZeroHash, err
 		}
 	}
@@ -259,8 +294,15 @@ func (r *Repo) CheckStore() error {
 func (r *Repo) storePack(body io.Reader) error {
 	r.packMu.Lock()
 	defer r.packMu.Unlock()
-	err := packfile.UpdateObjectStorage(r.s, body)
-	if err == nil || r.dir == "" {
+	return r.storePackLocked(body, r.gen.Load())
+}
+
+// storePackLocked is storePack under packMu for a transfer that started on
+// generation gen. A store replaced meanwhile skips the cleanup: the pack
+// directory is then the fresh clone's, and its temporary packs are its own.
+func (r *Repo) storePackLocked(body io.Reader, gen uint64) error {
+	err := packfile.UpdateObjectStorage(r.st(), body)
+	if err == nil || r.dir == "" || r.sameStore(gen) != nil {
 		return err
 	}
 	// Not filepath.Glob: dir may hold its metacharacters.
@@ -276,7 +318,7 @@ func (r *Repo) storePack(body io.Reader) error {
 
 // has reports whether the object is in the local store.
 func (r *Repo) has(h plumbing.Hash) bool {
-	_, err := r.s.EncodedObject(plumbing.AnyObject, h)
+	_, err := r.st().EncodedObject(plumbing.AnyObject, h)
 	return err == nil
 }
 
@@ -297,6 +339,7 @@ func (r *Repo) PushForce(ctx context.Context, remote Remote) error {
 }
 
 func (r *Repo) push(ctx context.Context, remote Remote, force bool) error {
+	gen := r.gen.Load()
 	head := r.Head()
 	if head.IsZero() {
 		return errors.New("gitstore: nothing to push")
@@ -305,7 +348,7 @@ func (r *Repo) push(ctx context.Context, remote Remote, force bool) error {
 	if force {
 		spec = "+" + spec
 	}
-	rem := git.NewRemote(r.s, &config.RemoteConfig{Name: remoteName, URLs: []string{remote.URL}})
+	rem := git.NewRemote(r.st(), &config.RemoteConfig{Name: remoteName, URLs: []string{remote.URL}})
 	err := rem.PushContext(ctx, &git.PushOptions{
 		Auth:     remote.Auth,
 		RefSpecs: []config.RefSpec{config.RefSpec(spec)},
@@ -313,7 +356,7 @@ func (r *Repo) push(ctx context.Context, remote Remote, force bool) error {
 	if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 		return fmt.Errorf("gitstore: push: %w", err)
 	}
-	return r.s.SetReference(plumbing.NewHashReference(r.tracking(), head))
+	return r.markPushed(head, gen)
 }
 
 // PushGit sends the branch through the system `git` binary and, on success,
@@ -329,6 +372,7 @@ func (r *Repo) push(ctx context.Context, remote Remote, force bool) error {
 // remote is rejected, not overwritten — the caller fetches and re-applies, as
 // with the go-git path.
 func (r *Repo) PushGit(ctx context.Context, url, username, password string) error {
+	gen := r.gen.Load()
 	head := r.Head()
 	if head.IsZero() {
 		return errors.New("gitstore: nothing to push")
@@ -350,7 +394,7 @@ func (r *Repo) PushGit(ctx context.Context, url, username, password string) erro
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("gitstore: push: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	return r.s.SetReference(plumbing.NewHashReference(r.tracking(), head))
+	return r.markPushed(head, gen)
 }
 
 // ResetTo moves the local branch to a commit — onto a freshly fetched
@@ -358,11 +402,32 @@ func (r *Repo) PushGit(ctx context.Context, url, username, password string) erro
 func (r *Repo) ResetTo(h plumbing.Hash) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.resetLocked(h)
+	if err := r.resetLocked(h); err != nil {
+		return err
+	}
+	_ = r.syncJournalHeld(h)
+	return nil
+}
+
+// markPushed moves the tracking ref to what the remote now holds; the
+// journal loses what the push delivered.
+func (r *Repo) markPushed(head plumbing.Hash, gen uint64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	// Pushed from a store Adopt has since replaced: the new one may not hold
+	// head, and learns the remote's tip from its own fetch.
+	if r.sameStore(gen) != nil {
+		return nil
+	}
+	if err := r.st().SetReference(plumbing.NewHashReference(r.tracking(), head)); err != nil {
+		return err
+	}
+	_ = r.syncJournalHeld(r.Head())
+	return nil
 }
 
 func (r *Repo) resetLocked(h plumbing.Hash) error {
-	return r.s.SetReference(plumbing.NewHashReference(r.branch, h))
+	return r.st().SetReference(plumbing.NewHashReference(r.branch, h))
 }
 
 // Unpushed counts the local commits the remote has not seen: from the tip
@@ -408,16 +473,20 @@ func (r *Repo) treeOf(h plumbing.Hash) (*object.Tree, error) {
 	if h.IsZero() {
 		return nil, nil //nolint:nilnil // nil tree is "nothing", the diff handles it
 	}
-	c, err := object.GetCommit(r.s, h)
+	c, err := object.GetCommit(r.st(), h)
 	if err != nil {
 		return nil, err
 	}
 	return c.Tree()
 }
 
-// applyShallows sets the shallow list to old + added − removed.
-func (r *Repo) applyShallows(added, removed []plumbing.Hash) error {
-	old, err := r.s.Shallow()
+// applyShallows sets the shallow list to old + added − removed, for a
+// transfer that started on generation gen. Under packMu.
+func (r *Repo) applyShallows(gen uint64, added, removed []plumbing.Hash) error {
+	if err := r.sameStore(gen); err != nil {
+		return err
+	}
+	old, err := r.st().Shallow()
 	if err != nil {
 		return err
 	}
@@ -434,7 +503,7 @@ func (r *Repo) applyShallows(added, removed []plumbing.Hash) error {
 		seen[h] = true
 		next = append(next, h)
 	}
-	return r.s.SetShallow(next)
+	return r.st().SetShallow(next)
 }
 
 func closeKeep(c io.Closer, err *error) {
@@ -473,7 +542,7 @@ func (r *Repo) Maintain(ctx context.Context) error {
 	// the board loads zero cards and every push fails the same way, while the
 	// repository on disk is perfectly healthy — until a restart built a fresh
 	// storer. Rebuilding the index here is what makes it safe to run live.
-	if rs, ok := r.s.(interface{ Reindex() }); ok {
+	if rs, ok := r.st().(interface{ Reindex() }); ok {
 		rs.Reindex()
 	}
 	return nil

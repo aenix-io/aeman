@@ -142,7 +142,7 @@ func loadOverlaid(r *Repo, staged map[string][]byte) (Snapshot, error) {
 	}
 	l := &loader{s: Snapshot{}}
 	if head := r.Head(); !head.IsZero() {
-		c, err := object.GetCommit(r.s, head)
+		c, err := object.GetCommit(r.st(), head)
 		if err != nil {
 			return Snapshot{}, err
 		}
@@ -179,7 +179,7 @@ func loadOverlaid(r *Repo, staged map[string][]byte) (Snapshot, error) {
 // LoadAt reads the snapshot at a commit — the tip, or a past one for the
 // day-state replay.
 func LoadAt(r *Repo, h plumbing.Hash) (Snapshot, error) {
-	c, err := object.GetCommit(r.s, h)
+	c, err := object.GetCommit(r.st(), h)
 	if err != nil {
 		return Snapshot{}, err
 	}
