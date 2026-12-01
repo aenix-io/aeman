@@ -29,6 +29,9 @@ type SalesConfig struct {
 	// module without the hand-over and the pipeline tab.
 	PipedriveToken  string
 	PipedriveDomain string
+	// PipedriveReadOnly reads Pipedrive for the dashboard and refuses the
+	// hand-over: a demo or staging server on the real account.
+	PipedriveReadOnly bool
 	// Host, when set, is a second host name of this server whose every
 	// request is redirected to /sales on the board's base URL.
 	Host string
@@ -96,6 +99,7 @@ func (s *Server) openSales(cfg *SalesConfig) error {
 	}
 	svc := sales.NewService(store, pd)
 	svc.Location = board.Location()
+	svc.PipedriveReadOnly = cfg.PipedriveReadOnly
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

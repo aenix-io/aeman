@@ -12,3 +12,11 @@ func TestSalesConfigIsOffWithoutARepository(t *testing.T) {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 }
+
+func TestPipedriveReadOnlyFlag(t *testing.T) {
+	for v, want := range map[string]bool{"": false, "0": false, "false": false, "no": false, "1": true, "true": true, "yes": true} {
+		if got := readOnlyFlag(v); got != want {
+			t.Errorf("readOnlyFlag(%q) = %v", v, got)
+		}
+	}
+}

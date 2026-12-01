@@ -75,7 +75,7 @@ initialised by the server with `sales.yaml` holding the defaults.
 ### Company
 
 `name`, `domain`, `linkedin`, `segment` (`dream100`, `integrator`,
-`foundation`, `other`), `tier` (1–3), `owner` (login), `tags`, `notes`,
+`foundation`, `industry`, `science`, `other`), `tier` (1–3), `owner` (login), `tags`, `notes`,
 `apollo_id`, `parked` (taken out of the rotation without deleting), the two
 dates of the weekly pass — `researched_at` (the agent's research, with
 `research_note`) and `people_checked_at` (the manual LinkedIn pass) — and
@@ -197,7 +197,9 @@ and the share of it expected by today (working days begun, of five).
 ## Pipedrive
 
 `AEMAN_PIPEDRIVE_TOKEN` (an API token) and `AEMAN_PIPEDRIVE_DOMAIN` (the
-company subdomain, for links) switch the integration on.
+company subdomain, for links) switch the integration on. `AEMAN_PIPEDRIVE_READONLY=1`
+keeps it to reading — the dashboard works, the hand-over is refused — for a
+demo or staging server pointed at the real account.
 
 **Push** creates (or finds by exact name) the organisation, creates the chosen
 people with their email, and a deal titled `<Company> — <deal_title_suffix>` in

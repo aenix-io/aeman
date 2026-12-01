@@ -28,7 +28,7 @@ func AddTools(s *mcp.Server, svc *Service, who Who) {
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_log_touch", Description: "Log one interaction the user describes: what we did (comment_post, same_thread, comment_company_post, like, email, met, connect_sent, message, offer, podcast_invite, media_invite) or what they did (reacted, engaged, connect_accepted, replied, meeting, commercial_reply, podcast_accepted, media_accepted), or both (podcast_recorded, media_published — the guest track of our podcast and our media). Find the person with sales_find first. LinkedIn actions are done by the user by hand; this only records them."}, t.logTouch)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_update_person", Description: "Edit a person's fields, or record that they left their company (moved): to a tracked company (company_id) or an untracked one (employer). A person who left without joining a tracked company becomes alumni and stays in the work."}, t.updatePerson)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_add_event", Description: "Add an event of ours (webinar, conference, meetup). An upcoming event gives connected people a reason to hear from us."}, t.addEvent)
-	mcp.AddTool(s, &mcp.Tool{Name: "sales_progress", Description: "How the outreach moves, week by week (12 weeks by default), for one segment (dream100, integrator, foundation, other) or all: people and companies by stage as each week ended, the week's activity (touches, reactions, connections, guest invitations, offers, meetings, hand-overs), who moved up this week, and this week's pace against the weekly targets."}, t.progress)
+	mcp.AddTool(s, &mcp.Tool{Name: "sales_progress", Description: "How the outreach moves, week by week (12 weeks by default), for one segment (dream100, integrator, foundation, industry, science, other) or all: people and companies by stage as each week ended, the week's activity (touches, reactions, connections, guest invitations, offers, meetings, hand-overs), who moved up this week, and this week's pace against the weekly targets."}, t.progress)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_pipeline", Description: "The Pipedrive pipeline report: open and weighted pipeline, new pipeline, won and lost (churn), win rate, forecast by close month, stages, deals moved this week, overdue deals and deals that came from the sales module."}, t.pipeline)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_push_to_pipedrive", Description: "Hand a company over to Pipedrive: organisation, the chosen people and a deal with the history as a note. Refused until a person there has answered commercially (booked a meeting or asked for a proposal). Confirm with the user before calling."}, t.push)
 }
@@ -381,7 +381,7 @@ func newestSignals(xs []model.Signal) []model.Signal {
 type importIn struct {
 	Companies []model.CompanyRecord `json:"companies,omitempty"`
 	People    []model.PersonRecord  `json:"people,omitempty"`
-	Segment   string                `json:"segment" jsonschema:"dream100, integrator, foundation or other — for companies created by this import"`
+	Segment   string                `json:"segment" jsonschema:"dream100, integrator, foundation, industry, science or other — for companies created by this import"`
 	Tier      int                   `json:"tier,omitempty"`
 	DryRun    bool                  `json:"dry_run,omitempty"`
 }
@@ -483,7 +483,7 @@ func (t *tools) push(ctx context.Context, _ *mcp.CallToolRequest, in pushIn) (*m
 }
 
 type progressIn struct {
-	Segment string `json:"segment,omitempty" jsonschema:"dream100, integrator, foundation or other; all segments when empty"`
+	Segment string `json:"segment,omitempty" jsonschema:"dream100, integrator, foundation, industry, science or other; all segments when empty"`
 	Weeks   int    `json:"weeks,omitempty" jsonschema:"how many weeks back, 12 by default"`
 }
 

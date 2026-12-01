@@ -99,6 +99,7 @@ AEMAN_SALES_REPO=https://github.com/acme/aeman-sales.git   # a PRIVATE, empty re
 AEMAN_SALES_HOST=sales.aeman.example.com                  # optional: a short name, redirected to <AEMAN_BASE_URL>/sales
 AEMAN_PIPEDRIVE_TOKEN=…                                   # optional: Pipedrive → Personal preferences → API
 AEMAN_PIPEDRIVE_DOMAIN=acme                               # the <domain>.pipedrive.com subdomain, for links to deals
+# AEMAN_PIPEDRIVE_READONLY=1                              # optional: read Pipedrive, never create in it (demo, staging)
 # AEMAN_SALES_GIT_TOKEN=…                                 # optional: the server credential for that repository; defaults to the board's
 ```
 

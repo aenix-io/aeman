@@ -72,6 +72,7 @@ type StateResponse struct {
 type PipedriveInfo struct {
 	Configured bool   `json:"configured"`
 	URL        string `json:"url,omitempty"`
+	ReadOnly   bool   `json:"read_only,omitempty"`
 }
 
 // Register adds the routes to mux.
@@ -97,7 +98,7 @@ func (h *Handler) registerReads(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/sales/state", read(func(w http.ResponseWriter, _ *http.Request, v Visitor) {
 		ok, url := h.svc.PipedriveInfo()
-		writeJSON(w, http.StatusOK, StateResponse{View: h.svc.View(), Me: v.Login, CanWrite: v.CanWrite, Pipedrive: PipedriveInfo{Configured: ok, URL: url}})
+		writeJSON(w, http.StatusOK, StateResponse{View: h.svc.View(), Me: v.Login, CanWrite: v.CanWrite, Pipedrive: PipedriveInfo{Configured: ok, URL: url, ReadOnly: h.svc.PipedriveReadOnly}})
 	}))
 	mux.HandleFunc("GET /api/sales/progress", read(func(w http.ResponseWriter, r *http.Request, _ Visitor) {
 		weeks, _ := strconv.Atoi(r.URL.Query().Get("weeks"))

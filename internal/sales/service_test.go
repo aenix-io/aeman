@@ -262,6 +262,11 @@ func TestPushWaitsForACommercialAnswer(t *testing.T) {
 		t.Fatalf("a reply is not a commercial answer: %v", err)
 	}
 	must[model.Touch](t)(f.svc.LogTouch("tim", TouchInput{Kind: "meeting", PersonID: anna.ID}))
+	f.svc.PipedriveReadOnly = true
+	if _, err := f.svc.Push(context.Background(), "tim", co.ID, nil); err == nil || len(f.pd.orgs) != 0 {
+		t.Fatalf("a read-only server creates nothing in Pipedrive: %v", err)
+	}
+	f.svc.PipedriveReadOnly = false
 	res := must[PushResult](t)(f.svc.Push(context.Background(), "tim", co.ID, nil))
 	if res.DealID != 7 || len(f.pd.persons) != 1 || f.pd.persons[0].Email != "anna@acme.com" || f.pd.deals[0].PersonID != 101 {
 		t.Fatalf("pushed %+v persons %+v deals %+v — only Anna answered, and she is the contact", res, f.pd.persons, f.pd.deals)

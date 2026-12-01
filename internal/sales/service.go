@@ -66,6 +66,11 @@ type Service struct {
 	// Location is the zone "today" is read in.
 	Location *time.Location
 
+	// PipedriveReadOnly keeps Pipedrive to reading: the dashboard works, a
+	// hand-over is refused — for a demo or staging server pointed at the
+	// real account.
+	PipedriveReadOnly bool
+
 	reportMu  sync.Mutex
 	report    *model.Report
 	reportAt  time.Time
@@ -116,7 +121,7 @@ type CompanyInput struct {
 	Name     *string   `json:"name,omitempty"`
 	Domain   *string   `json:"domain,omitempty"`
 	LinkedIn *string   `json:"linkedin,omitempty"`
-	Segment  *string   `json:"segment,omitempty" jsonschema:"dream100, integrator, foundation or other"`
+	Segment  *string   `json:"segment,omitempty" jsonschema:"dream100, integrator, foundation, industry, science or other"`
 	Tier     *int      `json:"tier,omitempty" jsonschema:"1 (top) to 3; 0 clears"`
 	Owner    *string   `json:"owner,omitempty"`
 	Tags     *[]string `json:"tags,omitempty"`
@@ -153,7 +158,7 @@ func (in CompanyInput) apply(c *model.Company) error {
 	case c.Name == "":
 		return invalid("a company needs a name")
 	case !c.Segment.Valid():
-		return invalid("unknown segment %q (dream100, integrator, foundation, other)", c.Segment)
+		return invalid("unknown segment %q (dream100, integrator, foundation, industry, science, other)", c.Segment)
 	case c.Tier < 0 || c.Tier > 3:
 		return invalid("tier is 1 to 3, or 0 for none")
 	}
@@ -722,6 +727,9 @@ func (s *Service) Push(ctx context.Context, actor, companyID string, personIDs [
 	var res PushResult
 	if s.pd == nil || !s.pd.Configured() {
 		return res, errNotConfigured
+	}
+	if s.PipedriveReadOnly {
+		return res, errf(http.StatusConflict, "pipedriveReadOnly", "Pipedrive is connected read-only on this server: nothing is created there")
 	}
 	s.pushMu.Lock()
 	defer s.pushMu.Unlock()

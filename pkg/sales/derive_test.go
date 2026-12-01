@@ -355,3 +355,14 @@ func TestSettingsNormalizedFillsZeroes(t *testing.T) {
 		t.Fatal("zero touches is a valid threshold and must stay zero")
 	}
 }
+
+func TestSegments(t *testing.T) {
+	for _, s := range []Segment{"dream100", "integrator", "foundation", "industry", "science", "other"} {
+		if !s.Valid() {
+			t.Errorf("%s must be a segment", s)
+		}
+	}
+	if Segment("vip").Valid() {
+		t.Error("an unknown segment is refused")
+	}
+}

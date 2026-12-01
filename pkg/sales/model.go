@@ -19,11 +19,13 @@ const (
 	SegmentDream100   Segment = "dream100"
 	SegmentIntegrator Segment = "integrator"
 	SegmentFoundation Segment = "foundation"
+	SegmentIndustry   Segment = "industry"
+	SegmentScience    Segment = "science"
 	SegmentOther      Segment = "other"
 )
 
 // Segments lists every segment in display order.
-var Segments = []Segment{SegmentDream100, SegmentIntegrator, SegmentFoundation, SegmentOther}
+var Segments = []Segment{SegmentDream100, SegmentIntegrator, SegmentFoundation, SegmentIndustry, SegmentScience, SegmentOther}
 
 // Valid reports whether s is a known segment.
 func (s Segment) Valid() bool {
