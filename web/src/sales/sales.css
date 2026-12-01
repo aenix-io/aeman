@@ -24,6 +24,16 @@
   --st-research: #8c959f;
   --st-conversation: #8250df;
   --st-co-commercial: #2da44e;
+  --st-guest: #e8590c;
+
+  /* attention contours (map rings, table markers) */
+  --at-push: #1a7f37;
+  --at-write: #8250df;
+  --at-connect: #2da44e;
+  --at-guest: #bf8700;
+  --at-quiet: #cf222e;
+  --at-news: #8250df;
+  --at-research: #bf8700;
 
   min-height: 100vh;
   display: flex;
@@ -46,6 +56,15 @@
   --st-research: #8b949e;
   --st-conversation: #a371f7;
   --st-co-commercial: #56d364;
+  --st-guest: #ff8f40;
+
+  --at-push: #3fb950;
+  --at-write: #a371f7;
+  --at-connect: #56d364;
+  --at-guest: #e3b341;
+  --at-quiet: #f85149;
+  --at-news: #a371f7;
+  --at-research: #d29922;
 }
 
 .sales-app a {
@@ -317,6 +336,7 @@
 .sales-stage-person-ready { --st: var(--st-ready); }
 .sales-stage-person-invited { --st: var(--st-invited); }
 .sales-stage-person-connected { --st: var(--st-connected); }
+.sales-stage-person-guest { --st: var(--st-guest); }
 .sales-stage-person-pitched { --st: var(--st-pitched); }
 .sales-stage-person-replied { --st: var(--st-replied); }
 .sales-stage-person-commercial { --st: var(--st-commercial); }
@@ -635,7 +655,7 @@
 /* ---- today ---- */
 .sales-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -813,10 +833,19 @@ a.sales-stat:hover {
   padding: 8px;
 }
 
+.sales-ql {
+  text-align: left;
+}
+
 .sales-ql-groups {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 4px 8px;
+}
+
+/* We did fills the left column; They did and Guest stack on the right. */
+.sales-ql-group:first-child {
+  grid-row: span 2;
 }
 
 .sales-ql-title {
@@ -1642,5 +1671,607 @@ span.sales-fill-2 {
 
   .sales-tl-side {
     display: none;
+  }
+}
+
+/* ============================================================================
+   Attention: one ring style per code — colour plus a dash pattern, and the
+   words always beside it (a label, a tooltip or a title).
+   ============================================================================ */
+.sales-attn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.sales-attn-glyph {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.sales-attn-glyph circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+[class*="sales-attn-person-"],
+[class*="sales-attn-company-"] {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.sales-attn-person-push { stroke: var(--at-push); stroke-width: 3; }
+.sales-attn-person-write { stroke: var(--at-write); stroke-width: 2.2; }
+.sales-attn-person-connect { stroke: var(--at-connect); stroke-width: 2.2; stroke-dasharray: 3 2.2; stroke-linecap: butt; }
+.sales-attn-person-invite_guest { stroke: var(--at-guest); stroke-width: 2.2; stroke-dasharray: 5 2.5; stroke-linecap: butt; }
+.sales-attn-person-quiet { stroke: var(--at-quiet); stroke-width: 2.4; stroke-dasharray: 0.1 3.4; }
+
+.sales-attn-company-push { stroke: var(--at-push); stroke-width: 4.5; }
+.sales-attn-company-news { stroke: var(--at-news); stroke-width: 3; }
+.sales-attn-company-research { stroke: var(--at-research); stroke-width: 3; stroke-dasharray: 7 4; stroke-linecap: butt; }
+.sales-attn-company-quiet { stroke: var(--at-quiet); stroke-width: 3.2; stroke-dasharray: 0.1 6; }
+
+.sales-attn-glyph .sales-attn-company-push { stroke-width: 3; }
+.sales-attn-glyph .sales-attn-company-research { stroke-dasharray: 4 2.5; }
+.sales-attn-glyph .sales-attn-company-quiet { stroke-dasharray: 0.1 3.4; stroke-width: 2.4; }
+
+.sales-attn-none {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+/* ---- stage fills for the map and the charts (person stages; company ones apart) ---- */
+.sales-mapst-cold { --st: var(--st-cold); }
+.sales-mapst-warming { --st: var(--st-warming); }
+.sales-mapst-ready { --st: var(--st-ready); }
+.sales-mapst-invited { --st: var(--st-invited); }
+.sales-mapst-connected { --st: var(--st-connected); }
+.sales-mapst-guest { --st: var(--st-guest); }
+.sales-mapst-pitched { --st: var(--st-pitched); }
+.sales-mapst-replied { --st: var(--st-replied); }
+.sales-mapst-commercial { --st: var(--st-commercial); }
+.sales-mapco-research { --st: var(--st-research); }
+.sales-mapco-warming { --st: var(--st-warming); }
+.sales-mapco-connected { --st: var(--st-connected); }
+.sales-mapco-conversation { --st: var(--st-conversation); }
+.sales-mapco-commercial { --st: var(--st-co-commercial); }
+.sales-mapco-pipedrive { --st: var(--fg); }
+.sales-mapco-parked { --st: var(--faint); }
+
+.sales-sfill-cold { fill: var(--st-cold); background: var(--st-cold); }
+.sales-sfill-warming { fill: var(--st-warming); background: var(--st-warming); }
+.sales-sfill-ready { fill: var(--st-ready); background: var(--st-ready); }
+.sales-sfill-invited { fill: var(--st-invited); background: var(--st-invited); }
+.sales-sfill-connected { fill: var(--st-connected); background: var(--st-connected); }
+.sales-sfill-guest { fill: var(--st-guest); background: var(--st-guest); }
+.sales-sfill-pitched { fill: var(--st-pitched); background: var(--st-pitched); }
+.sales-sfill-replied { fill: var(--st-replied); background: var(--st-replied); }
+.sales-sfill-commercial { fill: var(--st-commercial); background: var(--st-commercial); }
+
+.sales-legend-wrap {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.sales-legend-co {
+  fill: color-mix(in srgb, var(--st) 22%, var(--bg));
+  stroke: var(--st);
+  stroke-width: 2;
+}
+
+.sales-legend-person {
+  fill: var(--st);
+}
+
+.sales-legend-guest-dot {
+  fill: var(--faint);
+}
+
+/* ============================================================================
+   Map
+   ============================================================================ */
+.sales-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.sales-map-legend-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.sales-map-legend-group .sales-legend {
+  margin: 0;
+  gap: 4px 12px;
+}
+
+.sales-map-legend-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sales-legend-dot {
+  flex-shrink: 0;
+}
+
+.sales-map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+}
+
+.sales-map-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.sales-map-plot {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.sales-map-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.sales-map-ray {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.sales-map-core,
+.sales-map-dot {
+  cursor: pointer;
+  outline: none;
+}
+
+.sales-map-disc {
+  fill: color-mix(in srgb, var(--st) 20%, var(--bg));
+  stroke: var(--st);
+  stroke-width: 3;
+}
+
+.sales-mapco-pipedrive .sales-map-disc {
+  fill: var(--bg);
+  stroke-width: 4;
+}
+
+.sales-map-logo-bg {
+  fill: #fff;
+}
+
+.sales-map-initials {
+  fill: var(--fg);
+  font-size: 15px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.sales-map-focus {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 2;
+}
+
+.sales-map-core:focus-visible .sales-map-focus,
+.sales-map-dot:focus-visible .sales-map-focus {
+  stroke: var(--accent);
+}
+
+.sales-map-core:hover .sales-map-disc {
+  stroke-width: 4;
+}
+
+.sales-map-hit {
+  fill: transparent;
+}
+
+.sales-map-dot-fill {
+  fill: var(--st);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.sales-map-dot:hover .sales-map-dot-fill,
+.sales-map-dot:focus-visible .sales-map-dot-fill {
+  stroke: var(--fg);
+  stroke-width: 1.5;
+}
+
+.sales-map-guest {
+  fill: var(--bg);
+  pointer-events: none;
+}
+
+.sales-map-tip {
+  width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  z-index: 20;
+}
+
+.sales-map-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sales-map-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  margin-top: -2px;
+  text-align: center;
+}
+
+.sales-map-name {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--fg);
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-map-name:hover {
+  text-decoration: underline;
+}
+
+.sales-map-want {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sales-map-want-push { color: var(--at-push); }
+.sales-map-want-news { color: var(--at-news); }
+.sales-map-want-research { color: var(--fg); }
+.sales-map-want-quiet { color: var(--at-quiet); }
+
+.sales-map-meta {
+  font-size: 12px;
+}
+
+/* ---- the drawer ---- */
+.sales-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 440px;
+  max-width: 100vw;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-raised);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 30px var(--elev-3);
+}
+
+.sales-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sales-drawer-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.sales-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sales-drawer-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.sales-drawer-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+.sales-drawer-dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 14px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.sales-drawer-dl dt {
+  color: var(--muted);
+}
+
+.sales-drawer-dl dd {
+  margin: 0;
+}
+
+.sales-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sales-drawer-body .sales-h3 {
+  margin: 8px 0 0;
+}
+
+.sales-drawer-signals,
+.sales-drawer-people {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sales-drawer-signals li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.sales-drawer-people li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.sales-drawer-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.sales-drawer-person > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sales-drawer-log {
+  margin-left: auto;
+}
+
+.sales-drawer-next {
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.sales-drawer-want {
+  color: var(--fg);
+}
+
+/* ============================================================================
+   Progress
+   ============================================================================ */
+.sales-progress-top {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 14px;
+}
+
+.sales-funnel,
+.sales-progress-pace {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.sales-funnel .sales-h3,
+.sales-progress-pace .sales-h3 {
+  margin: 0 0 8px;
+}
+
+.sales-funnel-rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sales-funnel-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 84px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.sales-funnel-track {
+  height: 14px;
+  display: block;
+}
+
+.sales-funnel-bar {
+  display: block;
+  height: 100%;
+  background: var(--sales-series-1);
+  border-radius: 0 4px 4px 0;
+}
+
+.sales-funnel-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-funnel-foot {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.sales-fg {
+  color: var(--fg);
+}
+
+.sales-pace-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.sales-pace {
+  gap: 4px;
+}
+
+.sales-pace-target {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.sales-pace-track {
+  position: relative;
+  display: block;
+  height: 8px;
+  margin: 4px 0 2px;
+  border-radius: 4px;
+  background: var(--line-soft);
+}
+
+.sales-pace-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+}
+
+.sales-pace-ahead {
+  background: var(--sales-good);
+}
+
+.sales-pace-behind {
+  background: var(--danger);
+}
+
+.sales-pace-goal {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--muted);
+}
+
+/* The expected-by-today marker: a notch above and below the track. */
+.sales-pace-mark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--fg);
+  border-radius: 1px;
+}
+
+.sales-progress-h {
+  margin: 22px 0 0;
+}
+
+.sales-charts-one {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sales-charts-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 8px;
+}
+
+.sales-movers-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.sales-movers-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.sales-movers-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.sales-tooltip-num {
+  min-width: 22px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+  .sales-progress-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sales-charts-three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .sales-charts-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sales-drawer {
+    width: 100vw;
   }
 }

@@ -3,6 +3,8 @@
 
 export type View =
   | "today"
+  | "map"
+  | "progress"
   | "companies"
   | "company"
   | "people"
@@ -23,6 +25,8 @@ export interface Route {
 
 export const TABS: readonly { tab: Tab; label: string }[] = [
   { tab: "today", label: "Today" },
+  { tab: "map", label: "Map" },
+  { tab: "progress", label: "Progress" },
   { tab: "companies", label: "Companies" },
   { tab: "people", label: "People" },
   { tab: "signals", label: "Signals" },
@@ -32,7 +36,7 @@ export const TABS: readonly { tab: Tab; label: string }[] = [
   { tab: "settings", label: "Settings" },
 ];
 
-const LISTS = new Set<string>(["companies", "people", "signals", "alumni", "pipeline", "import", "settings"]);
+const LISTS = new Set<string>(["map", "progress", "companies", "people", "signals", "alumni", "pipeline", "import", "settings"]);
 
 export const SALES_BASE = "/sales";
 

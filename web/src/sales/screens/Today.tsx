@@ -1,5 +1,6 @@
-// Today: the batch of companies due for the weekly pass, and the three lists
-// that say what to do now — ready to connect, reasons to write, gone quiet.
+// Today: the batch of companies due for the weekly pass, and the lists that
+// say what to do now — ready to connect, reasons to write, invite as a
+// guest, gone quiet.
 
 import type { ReactNode } from "react";
 
@@ -11,7 +12,7 @@ import { kindLabel, segmentLabel } from "../kinds";
 import { PeopleRows } from "../PeopleRows";
 import { LogButton, QuickLog } from "../QuickLog";
 import { companyHref, personHref } from "../routes";
-import { batchProgress, isToday } from "../tables";
+import { batchProgress, byAttention, isToday } from "../tables";
 import type { Company, Person } from "../types";
 
 function Stat({ label, value, href }: { label: string; value: string; href?: string }) {
@@ -118,6 +119,7 @@ export function TodayScreen() {
   const ready = t.ready.map((id) => people.get(id)).filter((p): p is Person => !!p);
   const offers = t.offers.filter((o) => people.has(o.person_id));
   const quiet = t.quiet.map((id) => people.get(id)).filter((p): p is Person => !!p);
+  const guests = byAttention(state.people.filter((p) => !p.alumni && p.attention.includes("invite_guest")));
 
   return (
     <div className="sales-page">
@@ -125,6 +127,7 @@ export function TodayScreen() {
         <Stat label="companies passed today" value={`${progress.passed} of ${progress.total}`} />
         <Stat label="ready to connect" value={String(ready.length)} href="#sales-ready" />
         <Stat label="reasons to write" value={String(offers.length)} href="#sales-offers" />
+        <Stat label="to invite as a guest" value={String(guests.length)} href="#sales-guests" />
         <Stat label="gone quiet" value={String(quiet.length)} href="#sales-quiet" />
       </div>
       <div className="sales-today">
@@ -185,6 +188,27 @@ export function TodayScreen() {
                       </li>
                     );
                   })}
+                </ul>
+              )}
+            </SideList>
+          </div>
+          <div id="sales-guests">
+            <SideList title="Invite as a guest" count={guests.length}>
+              {guests.length === 0 ? (
+                <Empty>Nobody to invite this week.</Empty>
+              ) : (
+                <ul className="sales-lines">
+                  {guests.map((p) => (
+                    <li key={p.id}>
+                      <PersonLine person={p} />
+                      <span className="sales-muted sales-line-meta" title={p.connected_at ? `Connected ${absoluteDate(p.connected_at)}` : undefined}>
+                        {p.connected_at ? <RelDate at={p.connected_at} /> : null}
+                      </span>
+                      <LogButton kind="podcast_invite" personId={p.id} companyId={p.company_id}>
+                        Invited to the podcast
+                      </LogButton>
+                    </li>
+                  ))}
                 </ul>
               )}
             </SideList>

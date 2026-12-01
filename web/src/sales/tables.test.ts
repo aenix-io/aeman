@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   batchProgress,
+  byAttention,
+  mapCompanies,
   companySortValue,
   filterCompanies,
   filterPeople,
@@ -27,6 +29,7 @@ function company(over: Partial<Company> & { id: string; name: string }): Company
     signals_30d: 0,
     due: false,
     can_push: false,
+    attention: [],
     ...over,
   };
 }
@@ -41,6 +44,8 @@ function person(over: Partial<Person> & { id: string; name: string }): Person {
     ready_to_connect: false,
     offer_reasons: [],
     next_step: "",
+    guest_invited: false,
+    attention: [],
     ...over,
   };
 }
@@ -246,5 +251,50 @@ describe("searchSales", () => {
   it("returns nothing for blank text and stops at the limit", () => {
     expect(searchSales(state, "  ")).toEqual([]);
     expect(searchSales(state, "a", 2)).toHaveLength(2);
+  });
+});
+
+describe("the attention filter", () => {
+  const a = company({ id: "a", name: "A", attention: ["news", "quiet"] });
+  const b = company({ id: "b", name: "B" });
+  it("keeps any code with 'any', one code by name, everything when unset", () => {
+    expect(filterCompanies([a, b], { attn: "any" }, 14).map((c) => c.id)).toEqual(["a"]);
+    expect(filterCompanies([a, b], { attn: "quiet" }, 14).map((c) => c.id)).toEqual(["a"]);
+    expect(filterCompanies([a, b], { attn: "push" }, 14)).toEqual([]);
+    expect(filterCompanies([a, b], {}, 14)).toHaveLength(2);
+  });
+
+  it("filters people the same way", () => {
+    const p = person({ id: "x", name: "X", attention: ["invite_guest"] });
+    const q = person({ id: "y", name: "Y" });
+    expect(filterPeople([p, q], byId, { attn: "invite_guest" }).map((r) => r.id)).toEqual(["x"]);
+  });
+});
+
+describe("mapCompanies", () => {
+  const list = [
+    company({ id: "quiet", name: "Q", stage: "conversation", attention: ["quiet"] }),
+    company({ id: "plain-late", name: "Late", stage: "commercial" }),
+    company({ id: "plain-early", name: "Early", stage: "research" }),
+    company({ id: "push", name: "P", stage: "commercial", attention: ["push"] }),
+    company({ id: "parked", name: "Parked", stage: "parked", parked: true, attention: ["push"] }),
+    company({ id: "int", name: "Integrator", segment: "integrator", attention: ["news"] }),
+  ];
+
+  it("puts attention first by urgency, then the more mature stage, then the name; never a parked one", () => {
+    expect(mapCompanies(list, "dream100", false).map((c) => c.id)).toEqual(["push", "quiet", "plain-late", "plain-early"]);
+  });
+
+  it("takes every segment with 'all' and only attention when asked", () => {
+    expect(mapCompanies(list, "all", true).map((c) => c.id)).toEqual(["push", "int", "quiet"]);
+  });
+
+  it("orders people by attention, then stage", () => {
+    const people = [
+      person({ id: "cold", name: "C" }),
+      person({ id: "conn", name: "B", stage: "connected" }),
+      person({ id: "w", name: "A", attention: ["write"] }),
+    ];
+    expect(byAttention(people).map((p) => p.id)).toEqual(["w", "conn", "cold"]);
   });
 });

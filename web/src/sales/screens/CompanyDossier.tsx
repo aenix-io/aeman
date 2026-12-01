@@ -34,6 +34,9 @@ export function CompanyDossier({ id }: { id: string }) {
   const touches = state.touches.filter((t) => t.company_id === id);
   const signals = state.signals.filter((s) => s.company_id === id);
   const deal = dealUrl(state.pipedrive.url, company.pipedrive?.deal_id);
+  // A demo or staging server reads Pipedrive but creates nothing there.
+  const pushBlocker = state.pipedrive.read_only ? "Pipedrive is read-only on this server" : company.push_blocker;
+  const canPush = company.can_push && !state.pipedrive.read_only;
   const pushed = !!company.pipedrive?.deal_id;
 
   return (
@@ -82,10 +85,10 @@ export function CompanyDossier({ id }: { id: string }) {
             ) : (
               canWrite && (
                 <>
-                  <button type="button" className="btn btn-primary" disabled={!company.can_push} onClick={() => setOpen("push")}>
+                  <button type="button" className="btn btn-primary" disabled={!canPush} onClick={() => setOpen("push")}>
                     Push to Pipedrive
                   </button>
-                  {!company.can_push && company.push_blocker && <span className="sales-blocker">{company.push_blocker}</span>}
+                  {!canPush && pushBlocker && <span className="sales-blocker">{pushBlocker}</span>}
                 </>
               )
             )}

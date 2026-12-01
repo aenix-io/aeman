@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { SalesError, isNoAccess, isPipedriveOff, problemOf, request } from "./api";
+import { SalesError, isNoAccess, isPipedriveOff, normalizeProgress, normalizeState, problemOf, request } from "./api";
+import { salesState } from "./fixture";
+import type { Progress, SalesState } from "./types";
 
 function respond(status: number, body: string, statusText = ""): typeof fetch {
   return vi.fn(async () => new Response(body, { status, statusText })) as unknown as typeof fetch;
@@ -68,5 +70,46 @@ describe("the answers that change a screen", () => {
     expect(isPipedriveOff(new SalesError(409, "", "", "pipedriveNotConfigured"))).toBe(true);
     expect(isPipedriveOff(new SalesError(409, "", "", "conflict"))).toBe(false);
     expect(isPipedriveOff(new SalesError(500, "", "", "pipedriveNotConfigured"))).toBe(false);
+  });
+});
+
+// A list the server leaves out or sends as null must not crash a screen.
+describe("normalizeState", () => {
+  it("turns missing and null lists into empty ones", () => {
+    const base = salesState();
+    const raw = {
+      ...base,
+      signals: null,
+      events: undefined,
+      companies: [{ ...base.companies[0], attention: null }],
+      people: [{ ...base.people[0], attention: undefined, offer_reasons: null }],
+      today: { ...base.today, quiet: null, offers: [{ person_id: "p3", reasons: null }] },
+      settings: { ...base.settings, weekly_targets: undefined },
+    } as unknown as SalesState;
+    const s = normalizeState(raw);
+    expect(s.signals).toEqual([]);
+    expect(s.events).toEqual([]);
+    expect(s.companies[0].attention).toEqual([]);
+    expect(s.people[0].attention).toEqual([]);
+    expect(s.people[0].offer_reasons).toEqual([]);
+    expect(s.today.quiet).toEqual([]);
+    expect(s.today.offers[0].reasons).toEqual([]);
+    expect(s.settings.weekly_targets.touches).toBe(0);
+  });
+
+  it("keeps what the server sent", () => {
+    const s = normalizeState(salesState());
+    expect(s.companies.map((c) => c.attention)).toEqual(salesState().companies.map((c) => c.attention));
+  });
+});
+
+describe("normalizeProgress", () => {
+  it("fills missing lists and a week's missing activity", () => {
+    const p = normalizeProgress({ segment: "", weeks: [{ week_start: "2026-11-30", people: {}, companies: null, activity: { offers: 2 }, advanced: 1 }], now: { by_stage: null }, pace: null, movers: undefined } as unknown as Progress);
+    expect(p.pace).toEqual([]);
+    expect(p.movers).toEqual([]);
+    expect(p.weeks[0].activity.offers).toBe(2);
+    expect(p.weeks[0].activity.meetings).toBe(0);
+    expect(p.weeks[0].companies).toEqual({});
   });
 });

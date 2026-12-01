@@ -4,6 +4,7 @@
 import { useState } from "react";
 
 import {
+  AttentionMark,
   Chip,
   DataTable,
   Empty,
@@ -23,7 +24,7 @@ import { QuickLog } from "../QuickLog";
 import { companyHref, personHref } from "../routes";
 import { companyName, filterPeople, lastLeft, personSortValue, sortRows } from "../tables";
 import type { Person } from "../types";
-import { Toggle } from "./Companies";
+import { AttentionFilter, Toggle } from "./Companies";
 
 function CompanyCell({ p }: { p: Person }) {
   const { companies } = useSales();
@@ -69,6 +70,7 @@ export function PeopleScreen() {
     { key: "title", label: "Title", className: "sales-ellipsis", sort: sv("title"), render: (p) => <span title={p.title}>{p.title}</span> },
     { key: "role", label: "Role", sort: sv("role"), render: (p) => roleLabel(p.role) },
     { key: "stage", label: "Stage", sort: sv("stage"), render: (p) => <StageChip stage={p.stage} /> },
+    { key: "attention", label: "Attention", sort: sv("attention"), render: (p) => <AttentionMark attention={p.attention} /> },
     {
       key: "touches",
       label: "Ours / theirs",
@@ -119,6 +121,7 @@ export function PeopleScreen() {
             </option>
           ))}
         </select>
+        <AttentionFilter value={q.attn ?? ""} of="person" onChange={(v) => setQuery({ attn: v })} />
         <Toggle label="Gone quiet" on={q.quiet === "1"} onChange={(on) => setQuery({ quiet: on ? "1" : "" })} />
         <Toggle label="Ready to connect" on={q.ready === "1"} onChange={(on) => setQuery({ ready: on ? "1" : "" })} />
         <Toggle label="Has reasons" on={q.reasons === "1"} onChange={(on) => setQuery({ reasons: on ? "1" : "" })} />

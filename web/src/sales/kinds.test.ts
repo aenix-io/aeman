@@ -7,6 +7,9 @@ import {
   PERSON_STAGES,
   QUICK_LOG_ORDER,
   THEIR_KINDS,
+  GUEST_KINDS,
+  attentionLabel,
+  attentionRank,
   isTheirs,
   kindLabel,
   stageLabel,
@@ -30,13 +33,27 @@ const ALL_KINDS: TouchKind[] = [
   "replied",
   "meeting",
   "commercial_reply",
+  "podcast_invite",
+  "podcast_accepted",
+  "podcast_recorded",
+  "media_invite",
+  "media_accepted",
+  "media_published",
 ];
 
-// The quick log is the most used control: two groups, ours first, every kind
+// The quick log is the most used control: three groups, ours first, every kind
 // of the wire contract exactly once, in the order the arrow keys walk.
 describe("the quick log's kind groups", () => {
-  it("lists what we did, then what they did", () => {
-    expect(KIND_GROUPS.map((g) => g.title)).toEqual(["We did", "They did"]);
+  it("lists what we did, what they did, then the guest track", () => {
+    expect(KIND_GROUPS.map((g) => g.title)).toEqual(["We did", "They did", "Guest"]);
+    expect(GUEST_KINDS.map((o) => o.kind)).toEqual([
+      "podcast_invite",
+      "podcast_accepted",
+      "podcast_recorded",
+      "media_invite",
+      "media_accepted",
+      "media_published",
+    ]);
     expect(OUR_KINDS.map((o) => o.kind)).toEqual([
       "comment_post",
       "same_thread",
@@ -68,6 +85,8 @@ describe("the quick log's kind groups", () => {
     expect(isTheirs("met")).toBe(false);
     expect(isTheirs("replied")).toBe(true);
     expect(isTheirs("offer")).toBe(false);
+    expect(isTheirs("podcast_accepted")).toBe(true);
+    expect(isTheirs("podcast_invite")).toBe(false);
   });
 
   it("labels kinds in plain words and passes an unknown kind through", () => {
@@ -90,13 +109,14 @@ describe("stepIndex (arrow keys)", () => {
 });
 
 describe("stages", () => {
-  it("orders a person's stages cold to commercial — the stepper's eight steps", () => {
+  it("orders a person's stages cold to commercial — the stepper's nine steps, guest after connected", () => {
     expect(PERSON_STAGES).toEqual([
       "cold",
       "warming",
       "ready",
       "invited",
       "connected",
+      "guest",
       "pitched",
       "replied",
       "commercial",
@@ -107,5 +127,20 @@ describe("stages", () => {
     for (const s of [...PERSON_STAGES, ...COMPANY_STAGES]) {
       expect(stageLabel(s)).toMatch(/^[A-Z]/);
     }
+  });
+});
+
+describe("attention", () => {
+  it("names each code in words, per side", () => {
+    expect(attentionLabel("news", "company")).toBe("news to act on");
+    expect(attentionLabel("research", "company")).toBe("research due");
+    expect(attentionLabel("invite_guest")).toBe("invite as a guest");
+    expect(attentionLabel("push")).toBe("push to Pipedrive");
+  });
+
+  it("ranks by the most urgent code; none ranks last", () => {
+    expect(attentionRank(["push", "quiet"])).toBeLessThan(attentionRank(["news"]));
+    expect(attentionRank(["quiet"])).toBeLessThan(attentionRank([]));
+    expect(attentionRank(undefined)).toBe(attentionRank([]));
   });
 });

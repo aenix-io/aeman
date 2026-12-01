@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { bandLayout, columnPath, hbarPath, labelEvery, ticks } from "./chartgeom";
+import { bandLayout, columnPath, countTicks, hbarPath, labelEvery, stack, ticks } from "./chartgeom";
 
 function useWidth(fallback: number): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null);
@@ -55,12 +55,14 @@ function ChartFrame({
   title,
   subtitle,
   legend,
+  controls,
   table,
   children,
 }: {
   title: string;
   subtitle?: ReactNode;
   legend?: ReactNode;
+  controls?: ReactNode;
   table: ReactNode;
   children: ReactNode;
 }) {
@@ -70,6 +72,7 @@ function ChartFrame({
       <figcaption className="sales-chart-head">
         <span className="sales-chart-title">{title}</span>
         {subtitle && <span className="sales-muted">{subtitle}</span>}
+        {controls}
         <button type="button" className="sales-link-btn" aria-pressed={showTable} onClick={() => setShowTable((v) => !v)}>
           {showTable ? "Chart" : "Table"}
         </button>
@@ -90,6 +93,8 @@ export function ColumnChart({
   format,
   exact,
   extra,
+  extraLabel = "Deals",
+  counts,
   height = 180,
 }: {
   title: string;
@@ -100,6 +105,9 @@ export function ColumnChart({
   exact: (v: number) => string;
   /** extra: one more line in the tooltip and the table per category (counts). */
   extra?: (i: number) => string;
+  extraLabel?: string;
+  /** counts: whole numbers — the axis steps by integers. */
+  counts?: boolean;
   height?: number;
 }) {
   const [ref, width] = useWidth(560);
@@ -107,7 +115,7 @@ export function ColumnChart({
   const plotW = Math.max(40, width - H_PAD.left - H_PAD.right);
   const plotH = height - H_PAD.top - H_PAD.bottom;
   const max = Math.max(0, ...series.flatMap((s) => s.values));
-  const tk = ticks(max, 4);
+  const tk = counts ? countTicks(max, height < 150 ? 2 : 4) : ticks(max, 4);
   const top = tk[tk.length - 1];
   const layout = bandLayout(plotW, categories.length, series.length);
   const every = labelEvery(layout.band, 52);
@@ -127,7 +135,7 @@ export function ColumnChart({
                 {s.label}
               </th>
             ))}
-            {extra && <th scope="col" className="sales-num">Deals</th>}
+            {extra && <th scope="col" className="sales-num">{extraLabel}</th>}
           </tr>
         </thead>
         <tbody>
@@ -324,6 +332,185 @@ export function BarChart({
               <span className="sales-muted">{rows[active].note}</span>
             </div>
             {rows[active].detail && <div className="sales-muted">{rows[active].detail}</div>}
+          </div>
+        )}
+      </div>
+    </ChartFrame>
+  );
+}
+
+// ---- stacked columns: one column per category, its segments in a fixed
+// order, each segment's colour from a CSS class (the stage palette) ----
+
+export interface StackKey {
+  key: string;
+  label: string;
+  /** className: the class that colours the segment and its swatch. */
+  className: string;
+}
+
+const S_PAD = { top: 12, right: 8, bottom: 22, left: 40 };
+const SEG_GAP = 1.5;
+
+export function StackedColumnChart({
+  title,
+  subtitle,
+  categories,
+  keys,
+  values,
+  controls,
+  height = 240,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  categories: readonly string[];
+  keys: readonly StackKey[];
+  /** values[i][k]: category i, key k (in `keys` order). */
+  values: readonly (readonly number[])[];
+  controls?: ReactNode;
+  height?: number;
+}) {
+  const [ref, width] = useWidth(560);
+  const [active, setActive] = useState<number | null>(null);
+  const plotW = Math.max(40, width - S_PAD.left - S_PAD.right);
+  const plotH = height - S_PAD.top - S_PAD.bottom;
+  const totals = values.map((row) => row.reduce((a, v) => a + Math.max(0, v), 0));
+  const tk = countTicks(Math.max(0, ...totals), 4);
+  const top = tk[tk.length - 1] || 1;
+  const layout = bandLayout(plotW, categories.length, 1);
+  const bar = Math.min(layout.band * 0.7, 40);
+  const every = labelEvery(layout.band, 52);
+  const y = (v: number) => S_PAD.top + plotH - (v / top) * plotH;
+
+  const legend = (
+    <ul className="sales-legend sales-legend-wrap">
+      {keys.map((k) => (
+        <li key={k.key}>
+          <span className={`sales-swatch ${k.className}`} aria-hidden="true" />
+          {k.label}
+        </li>
+      ))}
+    </ul>
+  );
+
+  const table = (
+    <div className="sales-table-wrap">
+      <table className="sales-table sales-table-compact">
+        <thead>
+          <tr>
+            <th scope="col"> </th>
+            {keys.map((k) => (
+              <th key={k.key} scope="col" className="sales-num">
+                {k.label}
+              </th>
+            ))}
+            <th scope="col" className="sales-num">
+              Total
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {categories.map((c, i) => (
+            <tr key={c}>
+              <th scope="row">{c}</th>
+              {keys.map((k, ki) => (
+                <td key={k.key} className="sales-num">
+                  {values[i]?.[ki] ?? 0}
+                </td>
+              ))}
+              <td className="sales-num">{totals[i]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  return (
+    <ChartFrame title={title} subtitle={subtitle} legend={legend} controls={controls} table={table}>
+      <div ref={ref} className="sales-chart-plot" onMouseLeave={() => setActive(null)}>
+        <svg width={width} height={height} role="img" aria-label={title}>
+          {tk.map((t) => (
+            <g key={t}>
+              <line className={t === 0 ? "sales-axis" : "sales-grid"} x1={S_PAD.left} x2={S_PAD.left + plotW} y1={y(t)} y2={y(t)} />
+              <text className="sales-tick" x={S_PAD.left - 6} y={y(t)} dy="0.32em" textAnchor="end">
+                {t}
+              </text>
+            </g>
+          ))}
+          {categories.map((c, i) => {
+            const x = S_PAD.left + layout.band * i + (layout.band - bar) / 2;
+            const segs = stack(values[i] ?? []);
+            // The topmost non-empty segment gets the rounded end.
+            let last = -1;
+            segs.forEach((s, si) => {
+              if (s.y1 > s.y0) {
+                last = si;
+              }
+            });
+            return (
+              <g key={c} className={active !== null && active !== i ? "sales-mark-dim" : undefined}>
+                {segs.map((s, si) => {
+                  if (s.y1 <= s.y0) {
+                    return null;
+                  }
+                  const yTop = y(s.y1);
+                  // A thin surface gap between neighbouring segments.
+                  const h = Math.max(0.5, y(s.y0) - yTop - (si === 0 ? 0 : SEG_GAP));
+                  return si === last ? (
+                    <path key={keys[si]?.key ?? si} className={keys[si]?.className} d={columnPath(x, yTop, bar, h)} />
+                  ) : (
+                    <rect key={keys[si]?.key ?? si} className={keys[si]?.className} x={x} y={yTop} width={bar} height={h} />
+                  );
+                })}
+                {i % every === 0 && (
+                  <text className="sales-tick" x={S_PAD.left + layout.band * (i + 0.5)} y={height - 6} textAnchor="middle">
+                    {c}
+                  </text>
+                )}
+                {i === categories.length - 1 && totals[i] > 0 && (
+                  <text className="sales-value-label" x={x + bar / 2} y={y(totals[i]) - 4} textAnchor="middle">
+                    {totals[i]}
+                  </text>
+                )}
+                <rect
+                  className="sales-hit"
+                  x={S_PAD.left + layout.band * i}
+                  y={S_PAD.top}
+                  width={layout.band}
+                  height={plotH}
+                  tabIndex={0}
+                  aria-label={`${c}: ${keys.map((k, ki) => `${k.label} ${values[i]?.[ki] ?? 0}`).join(", ")}, total ${totals[i]}`}
+                  onMouseEnter={() => setActive(i)}
+                  onFocus={() => setActive(i)}
+                  onBlur={() => setActive(null)}
+                />
+              </g>
+            );
+          })}
+        </svg>
+        {active !== null && (
+          <div
+            className="sales-tooltip"
+            style={{
+              left: Math.min(width - 170, Math.max(0, S_PAD.left + layout.band * (active + 0.5) + (active > categories.length / 2 ? -190 : 20))),
+              top: 0,
+            }}
+            role="presentation"
+          >
+            <div className="sales-tooltip-title">
+              {categories[active]} · {totals[active]} in all
+            </div>
+            {[...keys].reverse().map((k) => {
+              const ki = keys.indexOf(k);
+              return (
+                <div key={k.key} className="sales-tooltip-row">
+                  <span className={`sales-swatch ${k.className}`} aria-hidden="true" />
+                  <strong className="sales-tooltip-num">{values[active]?.[ki] ?? 0}</strong>
+                  <span className="sales-muted">{k.label}</span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

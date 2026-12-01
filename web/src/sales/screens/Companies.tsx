@@ -3,10 +3,10 @@
 
 import { useMemo, useState } from "react";
 
-import { Chip, DataTable, Empty, Quiet, RelDate, StageChip, useSort, type Column } from "../components";
+import { AttentionMark, Chip, DataTable, Empty, Quiet, RelDate, StageChip, useSort, type Column } from "../components";
 import { Link, useSales } from "../context";
 import { CompanyForm } from "../forms";
-import { COMPANY_STAGES, SEGMENTS, kindLabel, segmentLabel, stageLabel } from "../kinds";
+import { attentionLabel, COMPANY_ATTENTION, COMPANY_STAGES, PERSON_ATTENTION, SEGMENTS, kindLabel, segmentLabel, stageLabel } from "../kinds";
 import { companyHref, routeHref } from "../routes";
 import { companySortValue, filterCompanies } from "../tables";
 import type { Company } from "../types";
@@ -17,6 +17,22 @@ export function Toggle({ label, on, onChange }: { label: string; on: boolean; on
       <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
+  );
+}
+
+/** The attention filter: "" everything, "any" anything wanted, or one code. */
+export function AttentionFilter({ value, of, onChange }: { value: string; of: "person" | "company"; onChange: (v: string) => void }) {
+  const codes = of === "company" ? COMPANY_ATTENTION : PERSON_ATTENTION;
+  return (
+    <select aria-label="Attention" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Any attention state</option>
+      <option value="any">Needs attention</option>
+      {codes.map((c) => (
+        <option key={c} value={c}>
+          {attentionLabel(c, of)}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -42,6 +58,12 @@ export function CompaniesScreen() {
           {c.name}
         </Link>
       ),
+    },
+    {
+      key: "attention",
+      label: "Attention",
+      sort: (c) => companySortValue(c, "attention"),
+      render: (c) => <AttentionMark attention={c.attention} of="company" />,
     },
     { key: "segment", label: "Segment", sort: (c) => companySortValue(c, "segment"), render: (c) => segmentLabel(c.segment) },
     { key: "stage", label: "Stage", sort: (c) => companySortValue(c, "stage"), render: (c) => <StageChip stage={c.stage} of="company" /> },
@@ -125,6 +147,7 @@ export function CompaniesScreen() {
             </option>
           ))}
         </select>
+        <AttentionFilter value={q.attn ?? ""} of="company" onChange={(v) => setQuery({ attn: v })} />
         <Toggle label="Due today" on={q.due === "1"} onChange={(on) => setQuery({ due: on ? "1" : "" })} />
         <Toggle label={`Quiet ${stale}+ d`} on={q.quiet === "1"} onChange={(on) => setQuery({ quiet: on ? "1" : "" })} />
         <input

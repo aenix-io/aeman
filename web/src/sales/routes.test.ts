@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dealUrl, isSalesPath, parseRoute, routeHref, tabOf, withQuery } from "./routes";
+import { dealUrl, isSalesPath, parseRoute, routeHref, TABS, tabOf, withQuery } from "./routes";
 
 // The module's address is its state: every screen and every filter lives in
 // /sales/... and its query string, so a view can be linked and the back
@@ -12,7 +12,7 @@ describe("parseRoute", () => {
   });
 
   it("reads every list screen by its name", () => {
-    for (const view of ["companies", "people", "signals", "alumni", "pipeline", "import", "settings"]) {
+    for (const view of ["map", "progress", "companies", "people", "signals", "alumni", "pipeline", "import", "settings"]) {
       expect(parseRoute(`/sales/${view}`, "").view).toBe(view);
     }
   });
@@ -70,6 +70,12 @@ describe("withQuery", () => {
   it("sets and clears filters without touching the others", () => {
     const r = { view: "people" as const, query: { stage: "ready", role: "champion" } };
     expect(withQuery(r, { stage: "", q: "anna" }).query).toEqual({ role: "champion", q: "anna" });
+  });
+});
+
+describe("TABS", () => {
+  it("puts Map and Progress right after Today", () => {
+    expect(TABS.slice(0, 4).map((t) => t.tab)).toEqual(["today", "map", "progress", "companies"]);
   });
 });
 

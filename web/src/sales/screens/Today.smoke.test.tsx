@@ -57,7 +57,7 @@ describe("the Today screen", () => {
 
   it("lists the reasons to write per person with 'Offer sent'", () => {
     const html = draw();
-    const offers = html.slice(html.indexOf('aria-label="Reasons to write"'), html.indexOf('aria-label="Gone quiet"'));
+    const offers = html.slice(html.indexOf('aria-label="Reasons to write"'), html.indexOf('aria-label="Invite as a guest"'));
     expect(offers).toContain("Bob Ito");
     expect(offers).toContain("Talk at KubeCon");
     expect(offers).toContain("Offer sent");
@@ -70,6 +70,14 @@ describe("the Today screen", () => {
     expect(quiet).toContain('<span class="sales-quiet-stale" title="Gone quiet">20 d</span>');
     expect(quiet).toContain("kvaps");
     expect(quiet).toContain(">Log</button>");
+  });
+
+  it("lists who to invite as a guest with a one-press 'Invited to the podcast'", () => {
+    const html = draw();
+    const guests = html.slice(html.indexOf('aria-label="Invite as a guest"'), html.indexOf('aria-label="Gone quiet"'));
+    expect(guests).toContain("Bob Ito");
+    expect(guests).toContain("Invited to the podcast");
+    expect(guests).not.toContain("Anna Berg");
   });
 
   it("says plainly when nothing is waiting", () => {

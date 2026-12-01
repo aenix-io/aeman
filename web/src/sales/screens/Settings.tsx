@@ -1,4 +1,4 @@
-// Settings: the thresholds and rhythm of the method, the report currency and
+// Settings: the thresholds and rhythm of the method, the weekly targets, the report currency and
 // FX table, the Pipedrive targets, and the research rules the agent follows.
 
 import { useState } from "react";
@@ -38,6 +38,11 @@ export function SettingsScreen() {
     stage_id: s.pipedrive.stage_id === undefined ? "" : String(s.pipedrive.stage_id),
     deal_title_suffix: s.pipedrive.deal_title_suffix ?? "",
     research_rules: s.research_rules,
+    t_touches: String(s.weekly_targets?.touches ?? 0),
+    t_connections: String(s.weekly_targets?.connections ?? 0),
+    t_guest_invites: String(s.weekly_targets?.guest_invites ?? 0),
+    t_offers: String(s.weekly_targets?.offers ?? 0),
+    t_meetings: String(s.weekly_targets?.meetings ?? 0),
   });
   const [fx, setFx] = useState<FxRow[]>(() => Object.entries(s.fx ?? {}).map(([code, rate]) => ({ code, rate: String(rate) })));
   const set = (patch: Partial<typeof v>) => setV((o) => ({ ...o, ...patch }));
@@ -67,6 +72,13 @@ export function SettingsScreen() {
         deal_title_suffix: v.deal_title_suffix,
       },
       research_rules: v.research_rules,
+      weekly_targets: {
+        touches: num(v.t_touches),
+        connections: num(v.t_connections),
+        guest_invites: num(v.t_guest_invites),
+        offers: num(v.t_offers),
+        meetings: num(v.t_meetings),
+      },
     };
     const res = await run(() => salesApi.updateSettings(body));
     if (res.ok) {
@@ -97,6 +109,13 @@ export function SettingsScreen() {
         {numField("Research cycle, days", "research_cycle_days", 1)}
         {numField("Offer window, days", "offer_window_days", 1)}
         {numField("Event lookahead, days", "event_lookahead_days", 1)}
+
+        <h2 className="sales-h2 sales-field-wide">Weekly targets</h2>
+        {numField("Touches", "t_touches")}
+        {numField("Connections", "t_connections")}
+        {numField("Guest invitations", "t_guest_invites")}
+        {numField("Offers", "t_offers")}
+        {numField("Meetings", "t_meetings")}
 
         <h2 className="sales-h2 sales-field-wide">Money</h2>
         <Field label="Report currency">

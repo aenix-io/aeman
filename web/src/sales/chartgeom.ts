@@ -62,3 +62,31 @@ export function ticks(max: number, steps: number): number[] {
 export function labelEvery(band: number, minPx: number): number {
   return Math.max(1, Math.ceil(minPx / Math.max(band, 1)));
 }
+
+/** countTicks: ticks for whole counts — never a fractional step: up to
+ *  `steps` even steps of a nice top, or every integer when the top is small. */
+export function countTicks(max: number, steps: number): number[] {
+  const top = Math.max(1, Math.ceil(niceMax(Math.max(max, 1))));
+  if (top <= steps) {
+    return Array.from({ length: top + 1 }, (_, i) => i);
+  }
+  const step = Math.max(1, Math.ceil(niceMax(max / steps)));
+  const out: number[] = [];
+  for (let v = 0; v < top + step; v += step) {
+    out.push(v);
+    if (v >= max) {
+      break;
+    }
+  }
+  return out;
+}
+
+/** stack: the cumulative bottoms and tops of one column's segments, in order. */
+export function stack(values: readonly number[]): { y0: number; y1: number }[] {
+  let acc = 0;
+  return values.map((v) => {
+    const y0 = acc;
+    acc += Math.max(0, v);
+    return { y0, y1: acc };
+  });
+}

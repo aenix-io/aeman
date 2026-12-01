@@ -13,6 +13,8 @@ import { companyHref, parseRoute, personHref, routeHref, TABS, tabOf, withQuery,
 import { CompaniesScreen } from "./screens/Companies";
 import { CompanyDossier } from "./screens/CompanyDossier";
 import { ImportScreen } from "./screens/Import";
+import { MapScreen } from "./screens/Map";
+import { ProgressScreen } from "./screens/Progress";
 import { AlumniScreen, PeopleScreen } from "./screens/People";
 import { PersonDossier } from "./screens/PersonDossier";
 import { PipelineScreen } from "./screens/Pipeline";
@@ -50,6 +52,10 @@ function useAppearance() {
 
 function Screen({ route }: { route: Route }) {
   switch (route.view) {
+    case "map":
+      return <MapScreen />;
+    case "progress":
+      return <ProgressScreen />;
     case "companies":
       return <CompaniesScreen />;
     case "company":

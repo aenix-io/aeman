@@ -13,15 +13,49 @@ import {
 
 import { useSales } from "./context";
 import { absoluteDate, relativeDay } from "./format";
-import { stageLabel } from "./kinds";
+import { attentionLabel, stageLabel } from "./kinds";
 import { sortRows, type Dir, type SortValue } from "./tables";
-import type { CompanyStage, PersonStage } from "./types";
+import type { Attention, CompanyStage, PersonStage } from "./types";
 
 export function StageChip({ stage, of = "person" }: { stage: PersonStage | CompanyStage; of?: "person" | "company" }) {
   return (
     <span className={`sales-chip sales-stage sales-stage-${of}-${stage}`}>
       <span className="sales-chip-dot" aria-hidden="true" />
       {stageLabel(stage)}
+    </span>
+  );
+}
+
+/** The ring an attention code is drawn with on the map, as a 14px glyph. */
+export function AttentionRing({ code, of = "person", size = 14 }: { code?: Attention; of?: "person" | "company"; size?: number }) {
+  const c = size / 2;
+  return (
+    <svg className="sales-attn-glyph" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+      <circle className={code ? `sales-attn-${of}-${code}` : "sales-attn-none"} cx={c} cy={c} r={c - 2.5} />
+    </svg>
+  );
+}
+
+/** The most urgent attention as a ring and words; every code in the title. */
+export function AttentionMark({
+  attention,
+  of = "person",
+  words = true,
+}: {
+  attention: readonly Attention[] | undefined;
+  of?: "person" | "company";
+  words?: boolean;
+}) {
+  const list = attention ?? [];
+  if (list.length === 0) {
+    return <span className="sales-muted" aria-label="Nothing wanted">—</span>;
+  }
+  const all = list.map((a) => attentionLabel(a, of)).join(", ");
+  return (
+    <span className="sales-attn" title={all}>
+      <AttentionRing code={list[0]} of={of} />
+      {words ? <span>{attentionLabel(list[0], of)}</span> : <span className="sales-sr">{all}</span>}
+      {words && list.length > 1 && <span className="sales-muted">+{list.length - 1}</span>}
     </span>
   );
 }

@@ -1,4 +1,4 @@
-// A person's dossier: who they are, where they stand on the eight stages,
+// A person's dossier: who they are, where they stand on the nine stages,
 // what to do next, and every touch and signal that names them.
 
 import { useState } from "react";

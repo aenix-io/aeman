@@ -4,8 +4,8 @@
 // server's derivation — nothing here re-derives one.
 
 import { dayDiff } from "./format";
-import { COMPANY_STAGES, PERSON_STAGES } from "./kinds";
-import type { Company, Employment, Person, Signal, Touch } from "./types";
+import { attentionRank, COMPANY_STAGES, PERSON_STAGES } from "./kinds";
+import type { Attention, Company, Employment, Person, Signal, Touch } from "./types";
 
 export type Dir = "asc" | "desc";
 export type SortValue = string | number | null | undefined;
@@ -41,7 +41,17 @@ export function sortRows<T>(rows: readonly T[], value: (row: T) => SortValue, di
 
 // ---- companies ----
 
+/** wants: the attention filter — "" none, "any" any code, else that code. */
+export function wants(list: readonly Attention[] | undefined, attn: string | undefined): boolean {
+  if (!attn) {
+    return true;
+  }
+  const l = list ?? [];
+  return attn === "any" ? l.length > 0 : l.includes(attn as Attention);
+}
+
 export interface CompanyFilters {
+  attn?: string;
   segment?: string;
   stage?: string;
   due?: string;
@@ -59,6 +69,7 @@ export function filterCompanies(companies: readonly Company[], f: CompanyFilters
       (!on(f.due) || c.due) &&
       (!on(f.quiet) || (c.quiet_days !== null && c.quiet_days >= staleDays)) &&
       (!f.owner || c.owner === f.owner) &&
+      wants(c.attention, f.attn) &&
       (!q || has(c.name, q) || has(c.domain, q)),
   );
 }
@@ -76,6 +87,8 @@ export type CompanySortKey =
 
 export function companySortValue(c: Company, key: string): SortValue {
   switch (key) {
+    case "attention":
+      return attentionRank(c.attention);
     case "segment":
       return c.segment;
     case "stage":
@@ -100,6 +113,7 @@ export function companySortValue(c: Company, key: string): SortValue {
 // ---- people ----
 
 export interface PeopleFilters {
+  attn?: string;
   stage?: string;
   segment?: string;
   role?: string;
@@ -130,6 +144,7 @@ export function filterPeople(
       (!on(f.quiet) || p.quiet) &&
       (!on(f.ready) || p.ready_to_connect) &&
       (!on(f.reasons) || p.offer_reasons.length > 0) &&
+      wants(p.attention, f.attn) &&
       (!q || has(p.name, q) || has(p.title, q) || has(companyName(p, companies), q))
     );
   });
@@ -137,6 +152,8 @@ export function filterPeople(
 
 export function personSortValue(p: Person, key: string, companies: ReadonlyMap<string, Company>): SortValue {
   switch (key) {
+    case "attention":
+      return attentionRank(p.attention);
     case "company":
       return companyName(p, companies);
     case "title":
@@ -322,4 +339,31 @@ export function searchSales(
     .sort((a, b) => a.r - b.r || a.order - b.order)
     .slice(0, limit)
     .map((h) => h.res);
+}
+
+// ---- map ----
+
+/** mapCompanies: the map's companies — not parked, of the segment ("all" =
+ *  every segment), optionally only those wanting attention; attention first
+ *  (by the most urgent code), then the more mature stage, then the name. */
+export function mapCompanies(companies: readonly Company[], segment: string, attentionOnly: boolean): Company[] {
+  return companies
+    .filter((c) => !c.parked && c.stage !== "parked" && (segment === "all" || c.segment === segment) && (!attentionOnly || (c.attention ?? []).length > 0))
+    .sort(
+      (a, b) =>
+        attentionRank(a.attention) - attentionRank(b.attention) ||
+        COMPANY_STAGES.indexOf(b.stage) - COMPANY_STAGES.indexOf(a.stage) ||
+        a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }),
+    );
+}
+
+/** byAttention: people wanting attention first (most urgent code), then the
+ *  more advanced stage, then the name. */
+export function byAttention(people: readonly Person[]): Person[] {
+  return [...people].sort(
+    (a, b) =>
+      attentionRank(a.attention) - attentionRank(b.attention) ||
+      PERSON_STAGES.indexOf(b.stage) - PERSON_STAGES.indexOf(a.stage) ||
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+  );
 }

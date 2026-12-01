@@ -2,7 +2,7 @@
 // every field below `// derived`; the client draws them and decides nothing.
 // The Go side is pkg/sales (model.go, derive.go, report.go).
 
-export type Segment = "dream100" | "integrator" | "foundation" | "other";
+export type Segment = "dream100" | "integrator" | "foundation" | "industry" | "science" | "other";
 export type Role = "champion" | "decision_maker" | "technical" | "influencer" | "user" | "other";
 export type TouchKind =
   | "comment_post"
@@ -19,7 +19,14 @@ export type TouchKind =
   | "offer"
   | "replied"
   | "meeting"
-  | "commercial_reply";
+  | "commercial_reply"
+  // the guest track: our podcast and our media
+  | "podcast_invite"
+  | "podcast_accepted"
+  | "podcast_recorded"
+  | "media_invite"
+  | "media_accepted"
+  | "media_published";
 export type SignalCategory =
   | "news"
   | "funding"
@@ -37,6 +44,7 @@ export type PersonStage =
   | "ready"
   | "invited"
   | "connected"
+  | "guest"
   | "pitched"
   | "replied"
   | "commercial";
@@ -62,6 +70,11 @@ export interface LastTouch {
   kind: TouchKind;
   person_id?: string;
 }
+
+// What wants doing, most urgent first (pkg/sales/derive.go, Attention*).
+// A person: push | write | connect | invite_guest | quiet.
+// A company: push | news | research | quiet.
+export type Attention = "push" | "write" | "connect" | "invite_guest" | "quiet" | "news" | "research";
 
 export interface Company {
   id: string;
@@ -92,6 +105,7 @@ export interface Company {
   due: boolean;
   can_push: boolean;
   push_blocker?: string;
+  attention: Attention[];
 }
 
 export interface Employment {
@@ -128,6 +142,9 @@ export interface Person {
   ready_to_connect: boolean;
   offer_reasons: string[];
   next_step: string;
+  guest_invited: boolean;
+  connected_at?: string;
+  attention: Attention[];
 }
 
 export interface Touch {
@@ -183,6 +200,7 @@ export interface Settings {
   currency: string;
   fx?: Record<string, number>;
   pipedrive: { pipeline_id?: number; stage_id?: number; deal_title_suffix?: string };
+  weekly_targets: { touches: number; connections: number; guest_invites: number; offers: number; meetings: number };
 }
 
 export interface Today {
@@ -205,7 +223,7 @@ export interface SalesState {
   today: Today;
   me: string; // the visitor's login
   can_write: boolean;
-  pipedrive: { configured: boolean; url?: string }; // url: https://<domain>.pipedrive.com
+  pipedrive: { configured: boolean; url?: string; read_only?: boolean }; // url: https://<domain>.pipedrive.com; read_only: the hand-over is refused on this server
 }
 
 // Request bodies.
@@ -355,3 +373,42 @@ export interface PipelineReport {
 }
 
 // Errors are problem+json: { title, status, detail, code }.
+
+// GET /api/sales/progress?segment=dream100&weeks=12
+export interface ProgressActivity {
+  our_touches: number;
+  reactions: number;
+  connect_sent: number;
+  connected: number;
+  guest_invites: number;
+  guests: number;
+  offers: number;
+  replies: number;
+  meetings: number;
+  pushed: number;
+}
+export interface ProgressWeek {
+  week_start: string; // Monday
+  people: Record<PersonStage, number>; // as the week ended
+  companies: Partial<Record<CompanyStage, number>>;
+  activity: ProgressActivity;
+  advanced: number; // people who moved up a stage in the week
+}
+export interface Progress {
+  segment: string;
+  weeks: ProgressWeek[]; // oldest first, this week last
+  now: {
+    companies: number;
+    engaged: number;
+    connected: number;
+    conversation: number;
+    commercial: number;
+    pipedrive: number;
+    on_schedule: number;
+    people: number;
+    guests: number;
+    by_stage: Record<PersonStage, number>;
+  };
+  pace: { metric: "touches" | "connections" | "guest_invites" | "offers" | "meetings"; done: number; target: number; expected: number }[];
+  movers: { person_id: string; from: PersonStage; to: PersonStage }[];
+}
