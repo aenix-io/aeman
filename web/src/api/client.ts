@@ -13,6 +13,8 @@ export const clientId: string =
     : `c-${Math.random().toString(36).slice(2)}`;
 
 export interface AppConfig {
+  /** The sales module is on and this visitor may open it (docs/design/sales.md). */
+  sales?: boolean;
   mode: string;
   version: string;
   login?: string;

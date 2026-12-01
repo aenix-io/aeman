@@ -1605,6 +1605,12 @@ export function App() {
           </span>
         )}
         <div className="account">
+          {/* The sales module, when the server has one (an older server sends no `sales`). */}
+          {config?.sales === true && (
+            <a href="/sales" className="btn" style={{ color: "inherit", textDecoration: "none" }}>
+              Sales
+            </a>
+          )}
           {board && (
             <button
               type="button"
