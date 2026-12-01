@@ -136,6 +136,10 @@ func runServe(args []string) error {
 	open := fs.Bool("open", true, "open the UI in a browser on start")
 	verbose := fs.Bool("verbose", false, "enable debug logging")
 	gf := addGitFlags(fs, os.Getenv)
+	salesRepo := fs.String("sales-repo", os.Getenv("AEMAN_SALES_REPO"),
+		"the sales module's private repository (HTTPS clone URL); the module is off without it (env AEMAN_SALES_REPO)")
+	salesHost := fs.String("sales-host", os.Getenv("AEMAN_SALES_HOST"),
+		"a host name of this server redirected to /sales, e.g. sales.aeman.example.com (env AEMAN_SALES_HOST)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -146,6 +150,7 @@ func runServe(args []string) error {
 	if gitCfg == nil {
 		return fmt.Errorf("aeman serve needs the board's repository: --repo name=url (or AEMAN_REPOS)")
 	}
+	salesCfg := salesConfig(*salesRepo, *salesHost, osEnv)
 	logger := newLogger(*verbose)
 
 	// One chain for the whole run: the source that supplies the push
@@ -188,6 +193,7 @@ func runServe(args []string) error {
 		Git:     gitCfg,
 		Forge:   gitCfg.Forge,
 		CLI:     cli,
+		Sales:   salesCfg,
 	})
 	if err != nil {
 		return err

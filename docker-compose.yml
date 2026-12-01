@@ -38,6 +38,12 @@ services:
       AEMAN_LOCK_BOARD: ${AEMAN_LOCK_BOARD:-}
       # Persist sessions so a restart doesn't sign everyone out.
       AEMAN_SESSION_FILE: ${AEMAN_SESSION_FILE:-/data/sessions.json}
+      # The optional sales module (docs/design/sales.md).
+      AEMAN_SALES_REPO: ${AEMAN_SALES_REPO:-}
+      AEMAN_SALES_HOST: ${AEMAN_SALES_HOST:-}
+      AEMAN_SALES_GIT_TOKEN: ${AEMAN_SALES_GIT_TOKEN:-}
+      AEMAN_PIPEDRIVE_TOKEN: ${AEMAN_PIPEDRIVE_TOKEN:-}
+      AEMAN_PIPEDRIVE_DOMAIN: ${AEMAN_PIPEDRIVE_DOMAIN:-}
     volumes:
       # Sessions and the repository clones (AEMAN_DATA defaults to /data).
       - aeman_sessions:/data

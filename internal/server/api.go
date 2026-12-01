@@ -33,6 +33,7 @@ func (s *Server) registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1", s.handleAPIIndex)
 	mux.HandleFunc("GET /api/v1/views/{view}/watch", s.handleWatch)
 	s.registerStrict(mux)
+	s.registerSales(mux)
 	// Last, and without a method, so every more specific pattern above wins:
 	// what is left is a path no route serves, and the SPA's catch-all used to
 	// answer it with index.html — 200 and a page, to a caller asking for JSON.

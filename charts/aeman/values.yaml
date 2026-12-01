@@ -63,6 +63,9 @@ ingress:
   enabled: false
   className: ""
   host: aeman.example.com
+  # More host names served by the same instance — e.g. the sales module's
+  # short name (AEMAN_SALES_HOST), which redirects to /sales.
+  extraHosts: []
   # cert-manager ClusterIssuer; empty = no TLS annotation.
   clusterIssuer: ""
   tlsSecretName: aeman-tls
@@ -83,6 +86,8 @@ cloudflared:
   replicas: 1
   tunnelId: ""
   hostname: aeman.example.com
+  # More host names routed to the same service (see ingress.extraHosts).
+  extraHostnames: []
   existingSecret: ""
   # http2 over TCP/443: QUIC drops silently on some networks while the
   # process stays alive, so nothing restarts it.

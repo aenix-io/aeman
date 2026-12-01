@@ -96,6 +96,10 @@ aeman mcp --repo board=https://github.com/acme/planning.git   # the MCP server o
 
 A data directory takes one process, so when several MCP clients share a board, run one daemon for all of them — `aeman service install --repo … --listen 127.0.0.1:8766`, then `claude mcp add --transport http aeman http://127.0.0.1:8766/mcp --scope user`. Nothing authenticates that endpoint and loopback is shared by every account on the host, so the daemon is for a machine whose accounts you trust; on a shared host stay with `aeman mcp` over stdio.
 
+## Sales module
+
+An optional second workspace in the same binary: a Dream 100 style account-based outreach — target companies and their people imported from Apollo, every LinkedIn touch and every reaction logged by hand, market signals and public appearances researched by an agent over MCP, a daily batch that turns the whole list over in a week, and a hand-over to Pipedrive only after a commercial answer; a second tab reads Pipedrive back as pipeline metrics. Its data lives in its own private repository. See [docs/design/sales.md](docs/design/sales.md) and [deploy](docs/deploy.md#sales-module-optional).
+
 ## Self-hosted deploy (multi-user)
 
 For a shared instance where every visitor signs in with GitHub or GitLab — their token decides which of the board's repositories they may read and write — set the OAuth environment variables of **one** forge and the binary switches from the local CLI mode to an OAuth web flow with per-user sessions:

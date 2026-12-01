@@ -1,6 +1,8 @@
 package server
 
 import (
+	"github.com/aenix-io/aeman/internal/sales"
+
 	"context"
 	"errors"
 	"fmt"
@@ -70,6 +72,9 @@ func (s *Server) mcpServerForRequest(*http.Request) *mcp.Server {
 		// rights ride the context, the push credential is the server's.
 		Backend: s.visibleBE,
 	})
+	if m := s.sales.Load(); m != nil {
+		sales.AddTools(srv, m.svc, s.salesWho)
+	}
 	srv.AddReceivingMiddleware(injectGitHubToken, s.injectRights, stampMCPAction(s.gitBE))
 	return srv
 }

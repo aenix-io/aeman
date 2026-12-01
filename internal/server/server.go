@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aenix-io/aeman/internal/forge"
@@ -64,6 +65,9 @@ type Options struct {
 	// person it belongs to — the environment, the OS keychain, or the
 	// forge's own tool; the gh CLI when nil. Unused in OAuth mode.
 	CLI forge.CLI
+	// Sales, when non-nil, switches the sales module on: its own private
+	// repository, the /sales pages, /api/sales and the sales MCP tools.
+	Sales *SalesConfig
 }
 
 // Server is the aeman local HTTP server.
@@ -121,6 +125,10 @@ type Server struct {
 	// visitor may do rides the context the middleware stamped, and a strict
 	// handler is handed no request to pass on.
 	newService func() (*boardservice.Service, error)
+
+	// sales is the sales module, opened with the board (initGit); nil
+	// while it is off or the board is not up yet.
+	sales atomic.Pointer[salesModule]
 }
 
 // setupState is the server waiting for its GitHub App to be installed on a
@@ -152,6 +160,11 @@ func (s *Server) initGit(opts Options, f forge.Forge) error {
 		s.access = fa
 	} else {
 		s.access = openAccess{domains: names}
+	}
+	if opts.Sales != nil && s.sales.Load() == nil {
+		if err := s.openSales(opts.Sales); err != nil {
+			return fmt.Errorf("sales: %w", err)
+		}
 	}
 	return nil
 }
@@ -351,7 +364,7 @@ func New(opts Options) (*Server, error) {
 	}
 	s.registerAPI(mux)
 	mux.Handle("/", spaHandler(dist))
-	s.handler = logRequests(s.log, limitBody(s.setupGate(clientIDMiddleware(s.csrfGuard(s.actorMiddleware(s.accessMiddleware(s.actionMiddleware(staleMiddleware(s.recordWriteGuard(s.rejectUncleanAPIPath(mux)))))))))))
+	s.handler = logRequests(s.log, limitBody(s.salesHostRedirect(s.setupGate(clientIDMiddleware(s.csrfGuard(s.actorMiddleware(s.accessMiddleware(s.actionMiddleware(staleMiddleware(s.recordWriteGuard(s.rejectUncleanAPIPath(mux))))))))))))
 	return s, nil
 }
 
@@ -478,7 +491,12 @@ func (s *Server) URL() string {
 // the background sync, so it belongs on a process's way out rather than
 // mid-life. A server built without git mode holds no directory and Close
 // does nothing.
-func (s *Server) Close() error { return s.dataLock.Close() }
+func (s *Server) Close() error {
+	if m := s.sales.Load(); m != nil {
+		m.stop()
+	}
+	return s.dataLock.Close()
+}
 
 // Run starts the server and blocks until ctx is cancelled or it fails.
 func (s *Server) Run(ctx context.Context) error {
@@ -508,6 +526,9 @@ func (s *Server) Run(ctx context.Context) error {
 		if err := s.drainAndPush(drainCtx); err != nil {
 			// The commits are on disk for the next start; say so and go.
 			s.log.Warn("final push failed; unpushed commits stay in the clone", "err", err)
+		}
+		if err := s.drainSales(drainCtx); err != nil {
+			s.log.Warn("final sales push failed; unpushed commits stay in the clone", "err", err)
 		}
 		drainCancel()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -637,6 +658,8 @@ type configResponse struct {
 	ForgeLabel string `json:"forgeLabel"`
 	ForgeHost  string `json:"forgeHost,omitempty"`
 	CLI        string `json:"cli"`
+	// Sales says the sales module is on and this visitor may open it.
+	Sales bool `json:"sales,omitempty"`
 }
 
 // forgeHost is the host the board's repositories live on — the primary's,
@@ -690,6 +713,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 				resp.Login = login
 			}
 		}
+	}
+	if resp.Authenticated {
+		resp.Sales = s.salesEnabledFor(r)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

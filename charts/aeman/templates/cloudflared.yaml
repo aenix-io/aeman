@@ -23,6 +23,10 @@ data:
     ingress:
       - hostname: {{ .Values.cloudflared.hostname }}
         service: http://{{ include "aeman.fullname" . }}:{{ .Values.service.port }}
+      {{- range .Values.cloudflared.extraHostnames }}
+      - hostname: {{ . }}
+        service: http://{{ include "aeman.fullname" $ }}:{{ $.Values.service.port }}
+      {{- end }}
       - service: http_status:404
 ---
 apiVersion: apps/v1

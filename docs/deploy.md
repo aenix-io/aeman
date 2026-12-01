@@ -90,6 +90,20 @@ AEMAN_LOCK_BOARD=true
 
 A user whose token can't read that board sees an access-denied screen rather than the board.
 
+## Sales module (optional)
+
+The sales module (`/sales`; design in [design/sales.md](design/sales.md)) keeps an account-based outreach — target companies, their people, every touch and market signal — in a repository of its own, and hands a company to Pipedrive once someone there answers commercially. It is off until a repository is named:
+
+```sh
+AEMAN_SALES_REPO=https://github.com/acme/aeman-sales.git   # a PRIVATE, empty repository; the server writes its first commit
+AEMAN_SALES_HOST=sales.aeman.example.com                  # optional: a short name, redirected to <AEMAN_BASE_URL>/sales
+AEMAN_PIPEDRIVE_TOKEN=…                                   # optional: Pipedrive → Personal preferences → API
+AEMAN_PIPEDRIVE_DOMAIN=acme                               # the <domain>.pipedrive.com subdomain, for links to deals
+# AEMAN_SALES_GIT_TOKEN=…                                 # optional: the server credential for that repository; defaults to the board's
+```
+
+Who may use it is the repository's own access list: a visitor whose forge token can read the sales repository sees **Sales** in the board's header and the sales tools in MCP; one who can write there may change it. With a GitHub App as the server credential, install the app on the sales repository too. For the short host name, point its DNS at the same server (Caddy: add it to the site address, `{$AEMAN_DOMAIN}, {$AEMAN_SALES_HOST}`; Helm: `ingress.extraHosts` or `cloudflared.extraHostnames`).
+
 ## Notes
 
 - **Who sees what.** A visitor's own token decides per repository. GitHub: the repository's `permissions` — `pull` reads, `push`/`maintain`/`admin` write. GitLab: the project's access level — Reporter (20) reads, Developer (30) and above write; a Guest sees the project but not its board; public and internal projects read for anyone signed in. The assignee pickers list the people who can read the repository: on GitHub each login's collaborator permission, asked with the server token; on GitLab the project's member list (inherited group members included), which also supplies display names and avatars.
