@@ -18,6 +18,7 @@ const (
 	StageReady      PersonStage = "ready"
 	StageInvited    PersonStage = "invited"
 	StageConnected  PersonStage = "connected"
+	StageGuest      PersonStage = "guest"
 	StagePitched    PersonStage = "pitched"
 	StageReplied    PersonStage = "replied"
 	StageCommercial PersonStage = "commercial"
@@ -25,7 +26,7 @@ const (
 
 // PersonStages lists the stages in order.
 var PersonStages = []PersonStage{
-	StageCold, StageWarming, StageReady, StageInvited, StageConnected, StagePitched, StageReplied, StageCommercial,
+	StageCold, StageWarming, StageReady, StageInvited, StageConnected, StageGuest, StagePitched, StageReplied, StageCommercial,
 }
 
 // Rank is the stage's place in the order; -1 for an unknown stage.
@@ -63,6 +64,8 @@ func milestone(k TouchKind) PersonStage {
 		return StageInvited
 	case TouchConnectAccepted:
 		return StageConnected
+	case TouchPodcastAccepted, TouchPodcastRecorded, TouchMediaAccepted, TouchMediaPublished:
+		return StageGuest
 	case TouchOffer:
 		return StagePitched
 	case TouchReplied:
@@ -100,6 +103,12 @@ type PersonView struct {
 	ReadyToConnect bool        `json:"ready_to_connect"`
 	OfferReasons   []string    `json:"offer_reasons"`
 	NextStep       string      `json:"next_step"`
+	// GuestInvited says we have asked them on the podcast or into our media.
+	GuestInvited bool `json:"guest_invited"`
+	// ConnectedAt is the day the connection was accepted; "" before.
+	ConnectedAt string `json:"connected_at,omitempty"`
+	// Attention is what wants doing with them, most urgent first.
+	Attention []string `json:"attention"`
 }
 
 // CompanyView is a company with everything derived about it.
@@ -115,6 +124,8 @@ type CompanyView struct {
 	Due          bool         `json:"due"`
 	CanPush      bool         `json:"can_push"`
 	PushBlocker  string       `json:"push_blocker,omitempty"`
+	// Attention is what wants doing with the company, most urgent first.
+	Attention []string `json:"attention"`
 }
 
 // Offer is a person with reasons to write to them now.
@@ -228,6 +239,7 @@ func Derive(d Dataset, today string) View {
 			pv.OfferReasons = offerReasons(pv, co, byPerson[p.ID], d.Signals, events, st, now)
 		}
 		pv.NextStep = nextStep(pv, co, st)
+		pv.Attention = personAttention(pv, co, now)
 		people = append(people, pv)
 	}
 
@@ -240,9 +252,9 @@ func Derive(d Dataset, today string) View {
 		Settings:  st,
 		Companies: views,
 		People:    people,
-		Touches:   touches,
-		Signals:   d.Signals,
-		Events:    d.Events,
+		Touches:   orEmpty(touches),
+		Signals:   orEmpty(d.Signals),
+		Events:    orEmpty(d.Events),
 		Today:     deriveToday(views, people, st, now),
 	}
 }
@@ -259,6 +271,12 @@ func derivePerson(p Person, touches []Touch, st Settings, now time.Time) PersonV
 		}
 		if m := milestone(t.Kind); m.Rank() > pv.Stage.Rank() {
 			pv.Stage = m
+		}
+		if t.Kind.Guest() {
+			pv.GuestInvited = true
+		}
+		if t.Kind == TouchConnectAccepted && pv.ConnectedAt == "" {
+			pv.ConnectedAt = dayKey(t.At)
 		}
 		if pv.LastTouch == nil || later(t, *pv.LastTouch) {
 			pv.LastTouch = &LastTouch{At: dayKey(t.At), By: t.By, Kind: t.Kind, PersonID: t.PersonID}
@@ -292,13 +310,13 @@ func later(t Touch, last LastTouch) bool {
 func offerReasons(pv PersonView, co *Company, touches []Touch, signals []Signal, events []Event, st Settings, now time.Time) []string {
 	reasons := []string{}
 	switch pv.Stage {
-	case StageConnected, StagePitched, StageReplied:
+	case StageConnected, StageGuest, StagePitched, StageReplied:
 	default:
 		return reasons
 	}
 	lastSent := ""
 	for _, t := range touches {
-		if t.Kind == TouchOffer || t.Kind == TouchMessage {
+		if t.Kind.sent() {
 			if k := dayKey(t.At); k > lastSent {
 				lastSent = k
 			}
@@ -353,9 +371,12 @@ func nextStep(pv PersonView, co *Company, st Settings) string {
 		return "Send a connection request"
 	case StageInvited:
 		return "Wait for them to accept; stay present in comments"
-	case StageConnected:
+	case StageConnected, StageGuest:
 		if len(pv.OfferReasons) > 0 {
 			return "Write with an offer: there is a reason"
+		}
+		if pv.Stage == StageConnected && !pv.GuestInvited {
+			return "Invite them to the podcast or our media; write when a reason appears"
 		}
 		return "Stay present; write when a reason appears"
 	case StagePitched:
@@ -421,7 +442,7 @@ func deriveCompany(c Company, people []PersonView, touches []Touch, signals []Si
 		cv.Stage = CompanyCommercial
 	case best == StagePitched || best == StageReplied:
 		cv.Stage = CompanyConversation
-	case best == StageInvited || best == StageConnected:
+	case best == StageInvited || best == StageConnected || best == StageGuest:
 		cv.Stage = CompanyConnected
 	case best == StageWarming || best == StageReady:
 		cv.Stage = CompanyWarming
@@ -441,6 +462,7 @@ func deriveCompany(c Company, people []PersonView, touches []Touch, signals []Si
 	}
 	cv.Due = !c.Parked && (passDue(c.ResearchedAt, st, now) || passDue(c.PeopleCheckedAt, st, now))
 	cv.CanPush, cv.PushBlocker = canPush(c, best)
+	cv.Attention = companyAttention(cv, touches, signals, st, now)
 	return cv
 }
 
@@ -572,3 +594,84 @@ func oldestPass(c Company) string {
 }
 
 func lessName(a, b string) bool { return strings.ToLower(a) < strings.ToLower(b) }
+
+// orEmpty keeps a list a list on the wire: a client maps over it.
+func orEmpty[T any](xs []T) []T {
+	if xs == nil {
+		return []T{}
+	}
+	return xs
+}
+
+// The attention codes: what wants doing, for a ring on the map and a filter
+// in the lists. A person's and a company's are listed most urgent first.
+const (
+	AttentionPush        = "push"         // a commercial answer: hand the company to Pipedrive
+	AttentionWrite       = "write"        // a reason to write an offer
+	AttentionConnect     = "connect"      // ready for the connection request
+	AttentionInviteGuest = "invite_guest" // connected a week, never asked on the podcast or into our media
+	AttentionQuiet       = "quiet"        // nothing for stale_days
+	AttentionNews        = "news"         // relevant company news nobody acted on
+	AttentionResearch    = "research"     // the weekly pass is due
+)
+
+// guestInviteAfterDays is how long a connection settles before the
+// invitation to our podcast or media is suggested.
+const guestInviteAfterDays = 7
+
+// personAttention lists what wants doing with a person.
+func personAttention(pv PersonView, co *Company, now time.Time) []string {
+	out := []string{}
+	if co != nil && co.Parked {
+		return out
+	}
+	if pv.Stage == StageCommercial && (co == nil || co.Pipedrive == nil) && co != nil {
+		out = append(out, AttentionPush)
+	}
+	if len(pv.OfferReasons) > 0 {
+		out = append(out, AttentionWrite)
+	}
+	if pv.ReadyToConnect {
+		out = append(out, AttentionConnect)
+	}
+	if pv.Stage == StageConnected && !pv.GuestInvited && len(pv.OfferReasons) == 0 && pv.ConnectedAt != "" &&
+		pv.ConnectedAt <= addDays(now, -guestInviteAfterDays) {
+		out = append(out, AttentionInviteGuest)
+	}
+	if pv.Quiet {
+		out = append(out, AttentionQuiet)
+	}
+	return out
+}
+
+// companyAttention lists what wants doing with a company.
+func companyAttention(cv CompanyView, touches []Touch, signals []Signal, st Settings, now time.Time) []string {
+	out := []string{}
+	if cv.Parked {
+		return out
+	}
+	if cv.CanPush {
+		out = append(out, AttentionPush)
+	}
+	lastTouch := ""
+	for _, t := range touches {
+		if k := dayKey(t.At); k > lastTouch {
+			lastTouch = k
+		}
+	}
+	from := addDays(now, -st.OfferWindowDays)
+	for _, s := range signals {
+		k := dayKey(s.At)
+		if s.CompanyID == cv.ID && s.Relevance >= 2 && k >= from && k > lastTouch {
+			out = append(out, AttentionNews)
+			break
+		}
+	}
+	if cv.Due {
+		out = append(out, AttentionResearch)
+	}
+	if cv.QuietDays != nil && *cv.QuietDays >= st.StaleDays && cv.Pipedrive == nil {
+		out = append(out, AttentionQuiet)
+	}
+	return out
+}

@@ -28,12 +28,17 @@ looks exactly as before.
 4. **Speak when there is a reason.** A connected person gets an offer when a
    reason appears: their own post or talk, news from their company, or an event
    of ours coming up. The module lists those reasons per person.
-5. **Pipedrive only after a commercial answer.** A company stays here until a
+5. **Invite them in.** A connected person is invited on our podcast or into our
+   media (an interview, a guest article). Accepting makes them a *guest* — a
+   stage of its own: a relationship strong enough for a conversation about
+   their infrastructure. The module suggests the invitation a week after the
+   connection when nothing else is due.
+6. **Pipedrive only after a commercial answer.** A company stays here until a
    person in it books a meeting or answers commercially. Then one button
    creates the organisation, the chosen people and a deal in Pipedrive, with
    the history attached as a note. Before that moment the button is disabled
    and says why.
-6. **People who leave stay with us.** When a person leaves a tracked company,
+7. **People who leave stay with us.** When a person leaves a tracked company,
    they move to *Alumni* with their history, and the work with them goes on.
 
 A weekly rhythm keeps the list fresh: every working day a batch of 20–30
@@ -107,6 +112,9 @@ One interaction with a person (or a company page): `at` (a day), `kind`,
 | `replied` — they answered a message | theirs | reaction | replied |
 | `meeting` — a meeting is booked | theirs | — | commercial |
 | `commercial_reply` — asked for pricing, a proposal, a trial | theirs | — | commercial |
+| `podcast_invite` / `media_invite` — invited on our podcast or into our media | ours | — (answers a reason, like a message) | — |
+| `podcast_accepted` / `media_accepted` — they agreed | theirs | reaction | guest |
+| `podcast_recorded` / `media_published` — the episode or piece is done | both | reaction | guest |
 
 ### Signal
 
@@ -131,8 +139,8 @@ by hand, by an agent or by an edit of the repository all lead to the same
 picture. The client draws what the server derived and mirrors no rule.
 
 **Person stage** is the furthest milestone the person's touches reach:
-`cold` (no touch) → `warming` → `ready` → `invited` → `connected` → `pitched` →
-`replied` → `commercial`. `ready` is `warming` with at least
+`cold` (no touch) → `warming` → `ready` → `invited` → `connected` → `guest` →
+`pitched` → `replied` → `commercial`. `ready` is `warming` with at least
 `connect_after_touches` public touches of ours and `connect_after_reactions`
 reactions of theirs. A later milestone never goes back: a `like` after
 `connect_accepted` leaves the person connected.
@@ -147,6 +155,15 @@ of their company with relevance 2 or higher, dated within `offer_window_days`
 (14) and after our latest `offer` or `message` to them; or one of our events
 starting within `event_lookahead_days` (30) when nothing has been sent to them
 since that event was added.
+
+**Attention** is what wants doing, most urgent first — the rings of the map
+and a filter of the lists. A person: `push` (a commercial answer and the
+company not yet in Pipedrive), `write` (a reason to write), `connect` (ready to
+connect), `invite_guest` (connected for a week or more, never invited, no
+reason pending), `quiet`. A company: `push` (may be pushed), `news` (news of
+relevance 2 or more within the offer window, newer than the company's latest
+touch), `research` (a pass is due), `quiet` (its latest touch is `stale_days`
+old and it is not in Pipedrive). A parked company and its people want nothing.
 
 **Company stage**: `parked` if parked; `pipedrive` once pushed; otherwise the
 furthest stage among its current people — `commercial`, then `conversation`
@@ -163,6 +180,19 @@ in words.
 then the due ones, oldest pass first (never first), up to `batch_size`
 (default: a fifth of the active companies, at least 20 and at most 30, so the
 whole list turns over in a working week).
+
+## Progress
+
+A stage is derived from touches, so any past week is re-derivable exactly:
+`BuildProgress` replays the log to the end of each of the last weeks (twelve by
+default) for a segment, or all of them, and gives per week the people and
+companies by stage as the week ended, the week's activity (public touches,
+reactions, requests sent and accepted, guest invitations and acceptances,
+offers, replies, meetings, hand-overs — a hand-over counts in the week of its
+`pushed_at`) and how many people moved up. With it come the segment now (the
+company funnel from engaged to Pipedrive, research passes on schedule) and this
+week's pace against `weekly_targets` in `sales.yaml`: what is done, the target,
+and the share of it expected by today (working days begun, of five).
 
 ## Pipedrive
 
@@ -229,6 +259,7 @@ All bodies are JSON. Errors are `application/problem+json` like the board's.
 | `POST /api/sales/events`, `PATCH`, `DELETE /api/sales/events/{id}` | our events |
 | `PATCH /api/sales/settings` | thresholds, research rules, Pipedrive targets |
 | `POST /api/sales/import` | `{"csv": "…", "segment": "dream100", "tier": 1, "dry_run": true}` — Apollo company or people export; the dry run returns what would be created, updated or skipped |
+| `GET /api/sales/progress` | the progress report: `?segment=dream100&weeks=12` (no segment: all) |
 | `GET /api/sales/pipeline` | the Pipedrive report (`?refresh=1` skips the cache) |
 
 ## MCP
@@ -248,6 +279,7 @@ may read the sales repository:
 - `sales_import` — companies and people from Apollo (or anywhere) as JSON;
 - `sales_log_touch` — log a touch a person describes ("I commented on X's post");
 - `sales_update_person` — edit a person, or record that they left;
+- `sales_progress` — how the outreach moves, week by week, and this week's pace;
 - `sales_pipeline` — the Pipedrive report;
 - `sales_push_to_pipedrive` — the hand-over, under the same rule as the button.
 

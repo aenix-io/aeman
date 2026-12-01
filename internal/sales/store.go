@@ -69,6 +69,10 @@ type Store struct {
 	kick chan struct{}
 	// syncMu single-flights a sync round (push, fetch, replay).
 	syncMu sync.Mutex
+	// writeMu keeps a commit and a replay or push apart: the on-disk
+	// storer rewrites the branch ref in place, and a push reading it
+	// mid-write finds it empty.
+	writeMu sync.Mutex
 	// lastErr is the latest sync failure, for health; nil when in step.
 	errMu   sync.Mutex
 	lastErr error
@@ -269,6 +273,8 @@ func (s *Store) Apply(actor, summary string, c Change) error {
 	if c.empty() {
 		return nil
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var writes []gitstore.FileWrite
@@ -435,6 +441,8 @@ func (s *Store) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	if changed {
 		if _, err := s.repo.Rebase(tip); err != nil {
 			return fmt.Errorf("replay onto %s: %w", tip, err)

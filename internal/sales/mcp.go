@@ -25,9 +25,10 @@ func AddTools(s *mcp.Server, svc *Service, who Who) {
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_find", Description: "Find companies and people by name, domain, title or LinkedIn URL (case-insensitive substring). Returns ids for the other tools."}, t.find)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_dossier", Description: "Everything about one company (company_id) or one person (person_id): derived stage, next step, offer reasons, people, and the whole timeline of touches and signals."}, t.dossier)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_import", Description: "Import companies and people — e.g. what the Apollo tools returned. Matches what is on record by Apollo id, domain, LinkedIn, email and name, only fills empty fields, never moves a person (a changed employer is reported instead). Use dry_run first to show the user what will happen."}, t.importRecords)
-	mcp.AddTool(s, &mcp.Tool{Name: "sales_log_touch", Description: "Log one interaction the user describes: what we did (comment_post, same_thread, comment_company_post, like, email, met, connect_sent, message, offer) or what they did (reacted, engaged, connect_accepted, replied, meeting, commercial_reply). Find the person with sales_find first. LinkedIn actions are done by the user by hand; this only records them."}, t.logTouch)
+	mcp.AddTool(s, &mcp.Tool{Name: "sales_log_touch", Description: "Log one interaction the user describes: what we did (comment_post, same_thread, comment_company_post, like, email, met, connect_sent, message, offer, podcast_invite, media_invite) or what they did (reacted, engaged, connect_accepted, replied, meeting, commercial_reply, podcast_accepted, media_accepted), or both (podcast_recorded, media_published — the guest track of our podcast and our media). Find the person with sales_find first. LinkedIn actions are done by the user by hand; this only records them."}, t.logTouch)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_update_person", Description: "Edit a person's fields, or record that they left their company (moved): to a tracked company (company_id) or an untracked one (employer). A person who left without joining a tracked company becomes alumni and stays in the work."}, t.updatePerson)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_add_event", Description: "Add an event of ours (webinar, conference, meetup). An upcoming event gives connected people a reason to hear from us."}, t.addEvent)
+	mcp.AddTool(s, &mcp.Tool{Name: "sales_progress", Description: "How the outreach moves, week by week (12 weeks by default), for one segment (dream100, integrator, foundation, other) or all: people and companies by stage as each week ended, the week's activity (touches, reactions, connections, guest invitations, offers, meetings, hand-overs), who moved up this week, and this week's pace against the weekly targets."}, t.progress)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_pipeline", Description: "The Pipedrive pipeline report: open and weighted pipeline, new pipeline, won and lost (churn), win rate, forecast by close month, stages, deals moved this week, overdue deals and deals that came from the sales module."}, t.pipeline)
 	mcp.AddTool(s, &mcp.Tool{Name: "sales_push_to_pipedrive", Description: "Hand a company over to Pipedrive: organisation, the chosen people and a deal with the history as a note. Refused until a person there has answered commercially (booked a meeting or asked for a proposal). Confirm with the user before calling."}, t.push)
 }
@@ -479,4 +480,20 @@ func (t *tools) push(ctx context.Context, _ *mcp.CallToolRequest, in pushIn) (*m
 		return nil, nil, err
 	}
 	return nil, res, nil
+}
+
+type progressIn struct {
+	Segment string `json:"segment,omitempty" jsonschema:"dream100, integrator, foundation or other; all segments when empty"`
+	Weeks   int    `json:"weeks,omitempty" jsonschema:"how many weeks back, 12 by default"`
+}
+
+func (t *tools) progress(ctx context.Context, _ *mcp.CallToolRequest, in progressIn) (*mcp.CallToolResult, any, error) {
+	if _, err := t.visitor(ctx, false); err != nil {
+		return nil, nil, err
+	}
+	p, err := t.svc.Progress(in.Segment, in.Weeks)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, p, nil
 }

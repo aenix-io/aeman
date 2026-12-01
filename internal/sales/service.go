@@ -94,6 +94,17 @@ func (s *Service) PipedriveInfo() (bool, string) {
 	return true, s.pd.AppURL()
 }
 
+// Progress rebuilds the last weeks of a segment ("" for all).
+func (s *Service) Progress(segment string, weeks int) (model.Progress, error) {
+	if segment != "" && !model.Segment(segment).Valid() {
+		return model.Progress{}, invalid("unknown segment %q", segment)
+	}
+	if weeks < 1 || weeks > 52 {
+		weeks = 12
+	}
+	return model.BuildProgress(s.store.Data(), s.Today(), segment, weeks), nil
+}
+
 // View derives today's picture.
 func (s *Service) View() model.View { return model.Derive(s.store.Data(), s.Today()) }
 
@@ -406,7 +417,7 @@ func (s *Service) MovePerson(actor, id string, in MoveInput) (model.Person, erro
 
 // TouchInput is one interaction to log.
 type TouchInput struct {
-	Kind      string `json:"kind" jsonschema:"comment_post, same_thread, comment_company_post, like, email, met, reacted, engaged, connect_sent, connect_accepted, message, offer, replied, meeting, commercial_reply"`
+	Kind      string `json:"kind" jsonschema:"comment_post, same_thread, comment_company_post, like, email, met, reacted, engaged, connect_sent, connect_accepted, message, offer, replied, meeting, commercial_reply, podcast_invite, podcast_accepted, podcast_recorded, media_invite, media_accepted, media_published"`
 	PersonID  string `json:"person_id,omitempty"`
 	CompanyID string `json:"company_id,omitempty" jsonschema:"needed only for a company-page touch with no person"`
 	At        string `json:"at,omitempty" jsonschema:"YYYY-MM-DD; today when empty"`

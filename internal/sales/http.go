@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	model "github.com/aenix-io/aeman/pkg/sales"
 )
@@ -97,6 +98,11 @@ func (h *Handler) registerReads(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sales/state", read(func(w http.ResponseWriter, _ *http.Request, v Visitor) {
 		ok, url := h.svc.PipedriveInfo()
 		writeJSON(w, http.StatusOK, StateResponse{View: h.svc.View(), Me: v.Login, CanWrite: v.CanWrite, Pipedrive: PipedriveInfo{Configured: ok, URL: url}})
+	}))
+	mux.HandleFunc("GET /api/sales/progress", read(func(w http.ResponseWriter, r *http.Request, _ Visitor) {
+		weeks, _ := strconv.Atoi(r.URL.Query().Get("weeks"))
+		p, err := h.svc.Progress(r.URL.Query().Get("segment"), weeks)
+		reply(w, http.StatusOK, p, err)
 	}))
 	mux.HandleFunc("GET /api/sales/pipeline", read(func(w http.ResponseWriter, r *http.Request, _ Visitor) {
 		rep, err := h.svc.Report(r.Context(), r.URL.Query().Get("refresh") != "")

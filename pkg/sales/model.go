@@ -149,6 +149,14 @@ const (
 	TouchReplied            TouchKind = "replied"
 	TouchMeeting            TouchKind = "meeting"
 	TouchCommercialReply    TouchKind = "commercial_reply"
+	// The guest track: our podcast and our media. An invitation is ours; an
+	// acceptance theirs; a recording or a publication both.
+	TouchPodcastInvite   TouchKind = "podcast_invite"
+	TouchPodcastAccepted TouchKind = "podcast_accepted"
+	TouchPodcastRecorded TouchKind = "podcast_recorded"
+	TouchMediaInvite     TouchKind = "media_invite"
+	TouchMediaAccepted   TouchKind = "media_accepted"
+	TouchMediaPublished  TouchKind = "media_published"
 )
 
 // TouchKinds lists every kind in the order a person meets them.
@@ -156,6 +164,7 @@ var TouchKinds = []TouchKind{
 	TouchCommentPost, TouchSameThread, TouchCommentCompanyPost, TouchLike, TouchEmail, TouchMet,
 	TouchReacted, TouchEngaged, TouchConnectSent, TouchConnectAccepted, TouchMessage, TouchOffer,
 	TouchReplied, TouchMeeting, TouchCommercialReply,
+	TouchPodcastInvite, TouchPodcastAccepted, TouchPodcastRecorded, TouchMediaInvite, TouchMediaAccepted, TouchMediaPublished,
 }
 
 // Valid reports whether k is a known kind.
@@ -173,7 +182,26 @@ func (k TouchKind) Valid() bool {
 func (k TouchKind) Ours() bool {
 	switch k {
 	case TouchCommentPost, TouchSameThread, TouchCommentCompanyPost, TouchLike, TouchEmail, TouchMet,
-		TouchConnectSent, TouchMessage, TouchOffer:
+		TouchConnectSent, TouchMessage, TouchOffer, TouchPodcastInvite, TouchMediaInvite,
+		TouchPodcastRecorded, TouchMediaPublished:
+		return true
+	}
+	return false
+}
+
+// Guest reports a touch of the guest track (our podcast, our media).
+func (k TouchKind) Guest() bool {
+	switch k {
+	case TouchPodcastInvite, TouchPodcastAccepted, TouchPodcastRecorded, TouchMediaInvite, TouchMediaAccepted, TouchMediaPublished:
+		return true
+	}
+	return false
+}
+
+// sent reports a direct message of ours: what answers a reason to write.
+func (k TouchKind) sent() bool {
+	switch k {
+	case TouchMessage, TouchOffer, TouchPodcastInvite, TouchMediaInvite:
 		return true
 	}
 	return false
@@ -191,7 +219,8 @@ func (k TouchKind) public() bool {
 // reaction reports a touch that counts as their reaction.
 func (k TouchKind) reaction() bool {
 	switch k {
-	case TouchReacted, TouchEngaged, TouchMet, TouchReplied:
+	case TouchReacted, TouchEngaged, TouchMet, TouchReplied,
+		TouchPodcastAccepted, TouchPodcastRecorded, TouchMediaAccepted, TouchMediaPublished:
 		return true
 	}
 	return false
@@ -303,7 +332,19 @@ type Settings struct {
 	Currency           string             `yaml:"currency" json:"currency"`
 	FX                 map[string]float64 `yaml:"fx,omitempty" json:"fx,omitempty"`
 	Pipedrive          PipedriveSettings  `yaml:"pipedrive" json:"pipedrive"`
-	Extra              map[string]any     `yaml:",inline" json:"-"`
+	// WeeklyTargets are what a week of outreach should add up to; the
+	// progress tab measures the pace against them. Zero is no target.
+	WeeklyTargets WeeklyTargets  `yaml:"weekly_targets" json:"weekly_targets"`
+	Extra         map[string]any `yaml:",inline" json:"-"`
+}
+
+// WeeklyTargets are a week's goals for the outreach.
+type WeeklyTargets struct {
+	Touches      int `yaml:"touches" json:"touches"`
+	Connections  int `yaml:"connections" json:"connections"`
+	GuestInvites int `yaml:"guest_invites" json:"guest_invites"`
+	Offers       int `yaml:"offers" json:"offers"`
+	Meetings     int `yaml:"meetings" json:"meetings"`
 }
 
 // DefaultResearchRules is what an agent is told to look for when sales.yaml
@@ -331,6 +372,7 @@ func DefaultSettings() Settings {
 		Currency:              "USD",
 		FX:                    map[string]float64{"EUR": 1.08, "GBP": 1.27, "CHF": 1.12},
 		Pipedrive:             PipedriveSettings{DealTitleSuffix: "Cozystack"},
+		WeeklyTargets:         WeeklyTargets{Touches: 60, Connections: 5, GuestInvites: 2, Offers: 3, Meetings: 1},
 	}
 }
 

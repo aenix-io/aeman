@@ -328,8 +328,18 @@ func TestHTTPRightsAndShapes(t *testing.T) {
 		t.Fatalf("an unknown field is refused, not ignored: %d %v", code, out)
 	}
 	code, st := call(t, writer, "GET", "/api/sales/state", nil)
+	if st["signals"] == nil || st["events"] == nil || st["touches"] == nil {
+		t.Fatalf("empty lists come as [], never null: %v", st)
+	}
 	if code != http.StatusOK || st["me"] != "tim" || st["can_write"] != true || st["today"] == nil {
 		t.Fatalf("state: %d %v", code, st)
+	}
+	code, prog := call(t, writer, "GET", "/api/sales/progress?segment=dream100&weeks=4", nil)
+	if code != http.StatusOK || len(prog["weeks"].([]any)) != 4 {
+		t.Fatalf("progress: %d %v", code, prog)
+	}
+	if code, _ := call(t, writer, "GET", "/api/sales/progress?segment=vip", nil); code != http.StatusBadRequest {
+		t.Fatalf("an unknown segment: %d", code)
 	}
 	if code, _ := call(t, writer, "GET", "/api/sales/nope", nil); code != http.StatusNotFound {
 		t.Fatalf("unknown route: %d", code)
@@ -406,5 +416,30 @@ func TestMCPResearchLoop(t *testing.T) {
 	ro := connectMCP(t, f, Visitor{Login: "ro", CanRead: true})
 	if _, isErr := callTool(t, ro, "sales_log_touch", map[string]any{"kind": "like", "company_id": co.ID}); !isErr {
 		t.Fatal("a reader's write tool call must fail")
+	}
+}
+
+func TestWritesDuringPushesAllLand(t *testing.T) {
+	f := newFixture(t)
+	co := must[model.Company](t)(f.svc.CreateCompany("tim", CompanyInput{Name: str("Acme")}))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 40; i++ {
+			if err := f.store.Sync(context.Background()); err != nil {
+				t.Errorf("sync %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	for i := 0; i < 40; i++ {
+		must[model.Touch](t)(f.svc.LogTouch("tim", TouchInput{Kind: "comment_company_post", CompanyID: co.ID}))
+	}
+	<-done
+	if err := f.store.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(openAt(t, f.remote).Data().Touches); n != 40 {
+		t.Fatalf("touches on the remote = %d, want 40", n)
 	}
 }
