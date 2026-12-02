@@ -64,6 +64,10 @@ type Options struct {
 	// person it belongs to — the environment, the OS keychain, or the
 	// forge's own tool; the gh CLI when nil. Unused in OAuth mode.
 	CLI forge.CLI
+	// Extensions, when non-nil, are the separate services aeman proxies and
+	// shows as part of itself (docs/design/extensions.md). Nil changes
+	// nothing anywhere.
+	Extensions *ExtensionsConfig
 }
 
 // Server is the aeman local HTTP server.
@@ -121,6 +125,9 @@ type Server struct {
 	// visitor may do rides the context the middleware stamped, and a strict
 	// handler is handed no request to pass on.
 	newService func() (*boardservice.Service, error)
+
+	// ext is the configured extensions; nil when there are none.
+	ext *extensions
 }
 
 // setupState is the server waiting for its GitHub App to be installed on a
@@ -331,6 +338,19 @@ func New(opts Options) (*Server, error) {
 		s.auth.learned = s.people.learnUser
 	}
 
+	if cfg := opts.Extensions; cfg != nil {
+		base := cfg.BaseURL
+		if base == "" && opts.Auth != nil {
+			base = strings.TrimRight(opts.Auth.BaseURL, "/")
+		}
+		if len(cfg.Hosts) > 0 && base == "" {
+			_ = s.dataLock.Close()
+			return nil, errors.New("AEMAN_EXTENSION_HOSTS redirects to AEMAN_BASE_URL, which is not set")
+		}
+		s.ext = newExtensions(cfg, base, s.log)
+	}
+
+	spa := spaHandler(dist)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/healthz", s.handleHealthz)
 	// GitHub sends the person here after they install (or update) the
@@ -348,10 +368,20 @@ func New(opts Options) (*Server, error) {
 		// reachable in OAuth mode, where sessions double as MCP access tokens.
 		s.registerOAuthServer(mux)
 		s.registerMCP(mux)
+		if s.ext != nil {
+			s.registerExtensionMCP(mux)
+		}
 	}
 	s.registerAPI(mux)
-	mux.Handle("/", spaHandler(dist))
-	s.handler = logRequests(s.log, limitBody(s.setupGate(clientIDMiddleware(s.csrfGuard(s.actorMiddleware(s.accessMiddleware(s.actionMiddleware(staleMiddleware(s.recordWriteGuard(s.rejectUncleanAPIPath(mux)))))))))))
+	if s.ext != nil {
+		s.registerExtensions(mux, spa)
+	}
+	mux.Handle("/", spa)
+	var outer http.Handler = limitBody(s.setupGate(clientIDMiddleware(s.csrfGuard(s.actorMiddleware(s.accessMiddleware(s.actionMiddleware(staleMiddleware(s.recordWriteGuard(s.rejectUncleanAPIPath(mux))))))))))
+	if s.ext != nil && len(s.ext.hosts) > 0 {
+		outer = s.hostRedirect(outer)
+	}
+	s.handler = logRequests(s.log, outer)
 	return s, nil
 }
 
@@ -426,7 +456,10 @@ func setupPage(st *setupState) string {
 // client (curl, scripts), which carries no ambient credentials to abuse.
 func (s *Server) csrfGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isStateChanging(r.Method) && strings.HasPrefix(r.URL.Path, "/api/") {
+		// An extension's pages are signed into like its API, so a
+		// cross-site form posted to one is refused the same way.
+		guarded := strings.HasPrefix(r.URL.Path, "/api/") || (s.ext != nil && strings.HasPrefix(r.URL.Path, "/x/"))
+		if isStateChanging(r.Method) && guarded {
 			if origin := r.Header.Get("Origin"); origin != "" && !s.originAllowed(origin, r) {
 				writeProblem(w, problem(http.StatusForbidden, "crossSiteBlocked", "cross-site request blocked"))
 				return
@@ -490,6 +523,10 @@ func (s *Server) Run(ctx context.Context) error {
 	httpServer := &http.Server{
 		Handler:           s.handler,
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	if s.ext != nil {
+		go s.ext.watch(ctx)
 	}
 
 	errCh := make(chan error, 1)
@@ -637,6 +674,10 @@ type configResponse struct {
 	ForgeLabel string `json:"forgeLabel"`
 	ForgeHost  string `json:"forgeHost,omitempty"`
 	CLI        string `json:"cli"`
+	// Extensions are the extensions this visitor may read, one header link
+	// each; absent on a server without extensions and for an anonymous
+	// visitor.
+	Extensions []extensionLink `json:"extensions,omitempty"`
 }
 
 // forgeHost is the host the board's repositories live on — the primary's,
@@ -689,6 +730,11 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			if login, err := s.cli.Login(r.Context()); err == nil {
 				resp.Login = login
 			}
+		}
+	}
+	if s.ext != nil {
+		if v, ok := s.extensionVisitor(r); ok {
+			resp.Extensions = s.visibleExtensions(r.Context(), v)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

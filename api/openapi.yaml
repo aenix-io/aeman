@@ -1458,6 +1458,7 @@ components:
             - emptyNote
             - emptyTitle
             - endBeforeStart
+            - extensionUnavailable
             - forbidden
             - gestureNotOffered
             - historyTruncated

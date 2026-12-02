@@ -235,6 +235,7 @@ const (
 	EmptyNote               ProblemCode = "emptyNote"
 	EmptyTitle              ProblemCode = "emptyTitle"
 	EndBeforeStart          ProblemCode = "endBeforeStart"
+	ExtensionUnavailable    ProblemCode = "extensionUnavailable"
 	Forbidden               ProblemCode = "forbidden"
 	GestureNotOffered       ProblemCode = "gestureNotOffered"
 	HistoryTruncated        ProblemCode = "historyTruncated"
@@ -344,6 +345,8 @@ func (e ProblemCode) Valid() bool {
 	case EmptyTitle:
 		return true
 	case EndBeforeStart:
+		return true
+	case ExtensionUnavailable:
 		return true
 	case Forbidden:
 		return true
