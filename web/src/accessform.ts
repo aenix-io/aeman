@@ -57,6 +57,30 @@ export function rulesOf(levels: Record<Resource, Level>): Rule[] {
   return rules;
 }
 
+/** roleInUse is why a role cannot be deleted — the bindings that use it, by
+ *  team — or null when nothing does. A built-in role is never deleted. A
+ *  binding left pointing at a role that is gone would grant nothing and the
+ *  server refuses to store it, so the dialog asks for the members first. */
+export function roleInUse(spec: AccessPolicySpec, name: string): string | null {
+  const role = spec.roles.find((r) => r.name === name);
+  if (!role || role.builtin) {
+    return "A built-in role cannot be deleted";
+  }
+  const uses = spec.teams.flatMap((t) =>
+    t.members.filter((m) => m.role === name).map((m) => `${m.login} in ${t.team || "No team"}`),
+  );
+  return uses.length > 0 ? `Still given to ${uses.join(", ")}: change their role first` : null;
+}
+
+/** withoutRole is the spec with a role nobody uses deleted; a role in use
+ *  stays (roleInUse says why). */
+export function withoutRole(spec: AccessPolicySpec, name: string): AccessPolicySpec {
+  if (roleInUse(spec, name)) {
+    return spec;
+  }
+  return { ...spec, roles: spec.roles.filter((r) => r.name !== name) };
+}
+
 /** enabling turns a policy on with the person doing it among the admins, so
  *  the first save does not lock them out (the server refuses that). */
 export function enabling(spec: AccessPolicySpec, me: string | null): AccessPolicySpec {

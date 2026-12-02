@@ -1,6 +1,6 @@
 # Access control
 
-A board needs to say who may use it at all, who administers it, which team each person belongs to, and what a team's members may do with the team's cards. This page is the design; the decision and its alternatives are [ADR 0005](../adr/0005-access-control-modelled-on-kubernetes-rbac.md), the storage is in [git-backend.md](git-backend.md) ("The access files") and [plugin-impact.md](plugin-impact.md), and the rules are rows AC1–AC21 of the [behaviour matrix](behavior-matrix.md).
+A board needs to say who may use it at all, who administers it, which team each person belongs to, and what a team's members may do with the team's cards. This page is the design; the decision and its alternatives are [ADR 0005](../adr/0005-access-control-modelled-on-kubernetes-rbac.md), the storage is in [git-backend.md](git-backend.md) ("The access files") and [plugin-impact.md](plugin-impact.md), and the rules are rows AC1–AC24 of the [behaviour matrix](behavior-matrix.md).
 
 ## Two gates
 
@@ -39,7 +39,7 @@ A board that is not configured has no policy, and every rule above collapses to 
 
 ## The answer the client asks
 
-`GET /api/v1/access/review` (MCP `access_review`) is a SelfSubjectRulesReview: whether a policy is on, whether the caller is an admin and may manage the policy, and for every team they may see their role and the verbs they hold on each resource. The SPA asks it with every full load and does not decide anything itself beyond what a card is (`web/src/access.ts`, mirroring `CardResources`/`CardAllowed` on the shared case table `pkg/board/testdata/access_cases.json`). With it the card pane reads as read-only, a card the visitor may not edit does not drag, and a team whose Team view they may not edit offers no add box and no Carry over. Hiding is a courtesy: the server refuses the same things whatever the client draws.
+`GET /api/v1/access/review` (MCP `access_review`) is a SelfSubjectRulesReview: whether a policy is on, whether the caller is an admin and may manage the policy, and for every team they may see their role and the verbs they hold on each resource. The SPA asks it with every full load and does not decide anything itself beyond what a card is (`web/src/access.ts`, mirroring `CardResources`/`CardAllowed` on the shared case table `pkg/board/testdata/access_cases.json`). With it, on every board: the card pane reads as read-only for a card the visitor may not edit, and such a card does not drag and offers no ×, no Take, no status menu, and an owner menu that is shut and says why; an add box (the Team view's, the Backlog's gaps and run heads, the Strategy board's rows and its root row) offers only the teams whose board the visitor may edit, and is not drawn where there is none; Carry over is offered only for teams whose Team view is theirs; a run moves whole or not at all. The Access dialog deletes a board's own role only while nobody is bound to it, and says who still is. Hiding is a courtesy: the server refuses the same things whatever the client draws.
 
 ## Change
 

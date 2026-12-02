@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import type { AccessPolicySpec } from "../api/resources";
 import { teamColor } from "../avatar";
-import { enabling, levelOf, loginsOf, RESOURCES, rulesOf, type Level } from "../accessform";
+import { enabling, levelOf, loginsOf, RESOURCES, roleInUse, rulesOf, withoutRole, type Level } from "../accessform";
 import type { Provider } from "../providers/types";
 
 /** AccessModal manages the board's access policy (docs/design/access.md):
@@ -14,19 +14,25 @@ export function AccessModal({
   me,
   onSaved,
   onClose,
+  initial = null,
 }: {
   provider: Pick<Provider, "getAccess" | "setAccess">;
   me: string | null;
   onSaved: () => void;
   onClose: () => void;
+  /** A policy already in hand; the dialog asks the server otherwise. */
+  initial?: AccessPolicySpec | null;
 }) {
-  const [spec, setSpec] = useState<AccessPolicySpec | null>(null);
+  const [spec, setSpec] = useState<AccessPolicySpec | null>(initial);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [newRole, setNewRole] = useState("");
   const [adding, setAdding] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    if (initial) {
+      return;
+    }
     let cancelled = false;
     provider
       .getAccess()
@@ -35,7 +41,7 @@ export function AccessModal({
     return () => {
       cancelled = true;
     };
-  }, [provider]);
+  }, [provider, initial]);
 
   const save = () => {
     if (!spec) {
@@ -203,6 +209,7 @@ export function AccessModal({
                         {RESOURCES.map((r) => (
                           <th key={r.key}>{r.label}</th>
                         ))}
+                        <th />
                       </tr>
                     </thead>
                     <tbody>
@@ -223,6 +230,20 @@ export function AccessModal({
                               </select>
                             </td>
                           ))}
+                          <td>
+                            {!role.builtin && (
+                              <button
+                                type="button"
+                                className="modal-close"
+                                aria-label={`Delete the role ${role.name}`}
+                                disabled={roleInUse(spec, role.name) !== null}
+                                title={roleInUse(spec, role.name) ?? `Delete the role ${role.name}`}
+                                onClick={() => setSpec(withoutRole(spec, role.name))}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
