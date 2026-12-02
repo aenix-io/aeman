@@ -950,6 +950,29 @@ export function StrategyBoard({
         reload();
       });
   };
+  // Done and Reopen on a plan item (H16): the mark is the day it was set,
+  // shown at once with the plan items above re-rolled-up, settled by the
+  // server's card; a refusal puts back what was there.
+  const markPlan = (card: CardModel, done: boolean) => {
+    const change: Partial<CardModel> = { doneAt: done ? todayIso() : undefined };
+    const after = board.cards.map((c) => (c.itemId === card.itemId ? { ...c, ...change } : c));
+    const rolled = rolledUpAfter(after, [card.itemId]);
+    const before = board.cards.filter((c) => c.itemId === card.itemId || rolled.has(c.itemId));
+    patchCard(card.itemId, change);
+    for (const [id, hierarchy] of rolled) {
+      patchCard(id, { hierarchy });
+    }
+    const send = done ? provider.patchCard(card.itemId, { progress: 100 }) : provider.reopen(card.itemId);
+    void send
+      .then((c) => patchCard(c.itemId, { doneAt: c.doneAt, hierarchy: c.hierarchy }))
+      .catch((err: unknown) => {
+        for (const c of before) {
+          patchCard(c.itemId, { doneAt: c.doneAt, hierarchy: c.hierarchy });
+        }
+        onError(errText(err));
+        reload();
+      });
+  };
   const answerUnassign = (card: CardModel, uids: string[]) => {
     // Exactly the tasks the confirm counted.
     applyWork(uids, UNASSIGNED_LOCALLY, () => provider.unassignWork(card.itemId, uids));
@@ -1292,6 +1315,36 @@ export function StrategyBoard({
             >
               <span className="strategy-status strategy-status-unassigned">Unassign</span>
             </button>
+            {menu.markDone && (
+              <button
+                type="button"
+                role="menuitem"
+                className="strategy-status-item"
+                title="Nothing is under it: mark it done"
+                onClick={() => {
+                  const card = statusFor;
+                  setStatusFor(null);
+                  markPlan(card, true);
+                }}
+              >
+                <span className="strategy-status strategy-status-done">Done</span>
+              </button>
+            )}
+            {menu.reopen && (
+              <button
+                type="button"
+                role="menuitem"
+                className="strategy-status-item"
+                title="Take the done mark off"
+                onClick={() => {
+                  const card = statusFor;
+                  setStatusFor(null);
+                  markPlan(card, false);
+                }}
+              >
+                <span className="strategy-status strategy-status-unassigned">Reopen</span>
+              </button>
+            )}
           </>
         )}
       </Dropdown>

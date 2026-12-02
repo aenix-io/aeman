@@ -61,9 +61,18 @@ export function taskStatuses(c: Parameters<typeof workStatus>[0], locked: boolea
 /** planStatuses is the TS copy of board.PlanStatuses (the server filters;
  *  the shared fixture keeps the two in step): what a plan item answers BY
  *  ITSELF from its roll-up and its lock — no-items when nothing is under it,
- *  locked while held and not done. The rest it answers by its tasks. */
-export function planStatuses(rollUp: "no-items" | "backlog" | "in-progress" | "done", locked: boolean): StatusFilter[] {
+ *  locked while held and not done, done when it is done by marks alone
+ *  (`byMarks`: no task under it to answer for it, H16). The rest it answers
+ *  by its tasks. */
+export function planStatuses(
+  rollUp: "no-items" | "backlog" | "in-progress" | "done",
+  locked: boolean,
+  byMarks = false,
+): StatusFilter[] {
   const out: StatusFilter[] = [];
+  if (byMarks && rollUp === "done") {
+    out.push("done");
+  }
   if (locked && rollUp !== "done") {
     out.push("locked");
   }

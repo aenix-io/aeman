@@ -52,6 +52,8 @@ import {
   unassignTargets,
   statusMenu,
   rollUp,
+  rollUpOf,
+  doneByMarks,
   rolledUpAfter,
   workPatchOf,
   badgeOf,
@@ -984,10 +986,24 @@ describe("the badge menu on the Strategy board (K16)", () => {
     expect(unassignTargets(all, sub)).toEqual([]);
   });
 
-  it("offers UNASSIGNED, enabled where work is in hand, and nothing else", () => {
-    expect(statusMenu(all, g)).toEqual({ unassign: true });
-    expect(statusMenu(all, e)).toEqual({ unassign: true });
-    expect(statusMenu(all, doneWork)).toEqual({ unassign: false });
+  it("offers UNASSIGNED, enabled where work is in hand; marking done only where nothing is under it", () => {
+    expect(statusMenu(all, g)).toEqual({ unassign: true, markDone: false, reopen: false });
+    expect(statusMenu(all, e)).toEqual({ unassign: true, markDone: false, reopen: false });
+    expect(statusMenu(all, doneWork)).toEqual({ unassign: false, markDone: false, reopen: false });
+  });
+
+  // H16 — the menu of a plan item nothing is under offers Done; one carrying
+  // a done mark offers Reopen; a task never offers either (its own doors are
+  // its progress and the drawer's Reopen).
+  it("offers Done on an empty plan item and Reopen on a marked one", () => {
+    const empty = card({ itemId: "empty", type: "epic", hierarchy: { status: "no-items", done: 0, total: 0 } });
+    const marked = card({ itemId: "marked", type: "epic", doneAt: today, hierarchy: { status: "done", done: 1, total: 1 } });
+    const overWork = card({ itemId: "over", type: "epic", doneAt: today, hierarchy: { status: "backlog", done: 0, total: 1 } });
+    expect(statusMenu([empty], empty)).toEqual({ unassign: false, markDone: true, reopen: false });
+    expect(statusMenu([marked], marked)).toEqual({ unassign: false, markDone: false, reopen: true });
+    // A mark under work still comes off: the work answers, the mark waits.
+    expect(statusMenu([overWork], overWork)).toEqual({ unassign: false, markDone: false, reopen: true });
+    expect(statusMenu(all, p1).markDone).toBe(false);
   });
 
   it("names the tasks it counted, so the server acts on exactly those, and asks nothing of none", () => {
@@ -1169,5 +1185,40 @@ describe("an epic dropped by a loose row in the flat range", () => {
     expect(drawn.map((r) => r.node.card.itemId)).toContain("lt");
     expect(placementFor(cards, drawn, "eA", "lt", "before", true)).toBeNull();
     expect(placementFor(cards, drawn, "eA", "lt", "after", true)).toBeNull();
+  });
+});
+
+// H16 on the table pkg/board shares (TestThePlanRollUpMatchesTheSharedFixture):
+// a plan item marked done counts as one finished item while nothing is under
+// it, and for nothing once something is.
+describe("a plan item's roll-up with done marks (shared fixture)", () => {
+  interface Fixture {
+    cases: {
+      name: string;
+      cards: Card[];
+      want: Record<string, { status: string; done: number; total: number }>;
+      doneByItself: string[];
+    }[];
+  }
+  const fixture = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../../pkg/board/testdata/plan_rollup.json", import.meta.url)), "utf8"),
+  ) as Fixture;
+  it.each(fixture.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
+    for (const [id, want] of Object.entries(c.want)) {
+      expect(rollUpOf(c.cards, id), id).toEqual(want);
+      expect(doneByMarks(c.cards, id), id).toBe(c.doneByItself.includes(id));
+    }
+  });
+  it("marking an epic re-rolls the epic itself and the plan items above it", () => {
+    const cards = [
+      { itemId: "i", title: "i", type: "initiative", assignees: [] },
+      { itemId: "e", title: "e", type: "epic", parent: "i", assignees: [], doneAt: "2026-12-02" },
+    ] as Card[];
+    expect(rolledUpAfter(cards, ["e"])).toEqual(
+      new Map([
+        ["e", { status: "done", done: 1, total: 1 }],
+        ["i", { status: "done", done: 1, total: 1 }],
+      ]),
+    );
   });
 });

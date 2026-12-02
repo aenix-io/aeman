@@ -1283,11 +1283,21 @@ export function unassignTargets(cards: readonly Card[], c: Card): Card[] {
  *  too (a dry run), asked as the confirm opens. */
 export interface StatusMenu {
   unassign: boolean;
+  /** markDone: a plan item NOTHING is under (no items, by the server's
+   *  roll-up) can be marked done (H16); one with tasks is done when they are. */
+  markDone: boolean;
+  /** reopen: a plan item carrying a done mark can have it taken off. */
+  reopen: boolean;
 }
 
 export function statusMenu(cards: readonly Card[], c: Card): StatusMenu {
   const unassign = isPlanning(c) ? c.hierarchy?.status === "in-progress" : unassignTargets(cards, c).length > 0;
-  return { unassign };
+  const planning = isPlanning(c);
+  return {
+    unassign,
+    markDone: planning && !c.doneAt && c.hierarchy?.status === "no-items",
+    reopen: planning && !!c.doneAt,
+  };
 }
 
 /** Badge is one row's badge: its work status; `lock` is what a card LOCKED
@@ -1373,8 +1383,8 @@ export const UNASSIGNED_LOCALLY: Partial<Card> = {
  *  progress when any is in work (a date or a sprint, not parked), ready (TO
  *  backlog when there are open ones and none is.
  *  Progress, a person or a stage do not count by themselves. */
-export function rollUp(leaves: readonly Card[]): HierarchyStatus {
-  let done = 0;
+export function rollUp(leaves: readonly Card[], marks = 0): HierarchyStatus {
+  let done = marks;
   let inWork = 0;
   for (const t of leaves) {
     if (isComplete(t)) {
@@ -1383,7 +1393,7 @@ export function rollUp(leaves: readonly Card[]): HierarchyStatus {
       inWork++;
     }
   }
-  const total = leaves.length;
+  const total = leaves.length + marks;
   if (total === 0) {
     return { status: "no-items", done: 0, total: 0 };
   }
@@ -1396,19 +1406,85 @@ export function rollUp(leaves: readonly Card[]): HierarchyStatus {
   return { status: "backlog", done, total };
 }
 
+/** rollUpItems is what a plan item's roll-up counts (H5, H16) — mirrors
+ *  board.Index.rollUpItems on the shared table plan_rollup.json: its leaf
+ *  tasks, and the plan items of its subtree, itself included, MARKED DONE
+ *  (`doneAt`) with nothing under them — no leaf task and no other such
+ *  mark. A mark over work counts for nothing: the work decides. */
+function rollUpItems(
+  children: ReadonlyMap<string, readonly Card[]>,
+  p: Card,
+  seen: Set<string>,
+): { leaves: Card[]; marks: number } {
+  seen.add(p.itemId);
+  const leaves: Card[] = [];
+  let marks = 0;
+  for (const k of children.get(p.itemId) ?? []) {
+    if (isPlanning(k)) {
+      if (!seen.has(k.itemId)) {
+        const sub = rollUpItems(children, k, seen);
+        leaves.push(...sub.leaves);
+        marks += sub.marks;
+      }
+    } else if (!k.reviewOf) {
+      leaves.push(k);
+    }
+  }
+  if (leaves.length === 0 && marks === 0 && p.doneAt) {
+    marks = 1;
+  }
+  return { leaves, marks };
+}
+
+function childrenOf(cards: readonly Card[]): Map<string, Card[]> {
+  const out = new Map<string, Card[]>();
+  for (const c of cards) {
+    if (c.parent) {
+      const list = out.get(c.parent) ?? [];
+      list.push(c);
+      out.set(c.parent, list);
+    }
+  }
+  return out;
+}
+
+/** rollUpOf is a plan item's standing on the cards a tab holds: its leaf
+ *  tasks and the marks that count (rollUpItems). */
+export function rollUpOf(cards: readonly Card[], id: string): HierarchyStatus {
+  const p = cards.find((c) => c.itemId === id);
+  if (!p || !isPlanning(p)) {
+    return { status: "no-items", done: 0, total: 0 };
+  }
+  const { leaves, marks } = rollUpItems(childrenOf(cards), p, new Set());
+  return rollUp(leaves, marks);
+}
+
+/** doneByMarks reports a plan item done by marks alone — no task under it,
+ *  a mark that counts in its subtree — mirroring board.Index.DoneByMarks. */
+export function doneByMarks(cards: readonly Card[], id: string): boolean {
+  const p = cards.find((c) => c.itemId === id);
+  if (!p || !isPlanning(p)) {
+    return false;
+  }
+  const { leaves, marks } = rollUpItems(childrenOf(cards), p, new Set());
+  return leaves.length === 0 && marks > 0;
+}
+
 /** rolledUpAfter is the new standing of every plan item above the tasks a
  *  gesture changed (`changed`), read off the cards as they stand after it —
  *  what the acting tab shows before the server's frames for those plan
- *  items arrive. */
+ *  items arrive. A changed plan item is rolled up too. */
 export function rolledUpAfter(cards: readonly Card[], changed: readonly string[]): Map<string, HierarchyStatus> {
   const byId = new Map(cards.map((c) => [c.itemId, c]));
   const out = new Map<string, HierarchyStatus>();
   for (const id of changed) {
     const seen = new Set<string>();
-    for (let up = byId.get(byId.get(id)?.parent ?? ""); up && !seen.has(up.itemId); up = byId.get(up.parent ?? "")) {
+    // The changed card itself first: a plan item marked done (H16) changes
+    // its own standing as well as its ancestors'.
+    for (let up = byId.get(id); up && !seen.has(up.itemId); up = byId.get(up.parent ?? "")) {
       seen.add(up.itemId);
       if (isPlanning(up) && !out.has(up.itemId)) {
-        out.set(up.itemId, rollUp(leafTasks(cards, up.itemId)));
+        out.set(up.itemId, rollUpOf(cards, up.itemId));
       }
     }
   }
