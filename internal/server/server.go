@@ -473,12 +473,17 @@ func (s *Server) URL() string {
 	return "http://" + host
 }
 
-// Close releases the server's claim on its data directory, so the next
-// `aeman serve` or `aeman mcp` may open the board's clones. It does not stop
-// the background sync, so it belongs on a process's way out rather than
-// mid-life. A server built without git mode holds no directory and Close
-// does nothing.
-func (s *Server) Close() error { return s.dataLock.Close() }
+// Close stops the background sync and maintenance and releases the server's
+// claim on its data directory, so the next `aeman serve` or `aeman mcp` may
+// open the board's clones. It does not drain the queue, so it belongs on a
+// process's way out rather than mid-life. A server built without git mode
+// holds no directory and Close does nothing.
+func (s *Server) Close() error {
+	if s.gitBE != nil && s.gitBE.git != nil {
+		s.gitBE.git.stop()
+	}
+	return s.dataLock.Close()
+}
 
 // Run starts the server and blocks until ctx is cancelled or it fails.
 func (s *Server) Run(ctx context.Context) error {
@@ -579,13 +584,18 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 		if age > s.unpushedWarn() {
 			resp["status"] = "degraded"
 		}
-		// 503 for this alone: a restart is its only cure, and a liveness
-		// probe acts on the code. An unpushed backlog is the remote's to
-		// fix, and restarting would not.
+		// 503 only for a directory another process took (G91): a restart
+		// is its only cure, and a liveness probe acts on the code. A lost
+		// directory the process is restoring (G90) is degraded and 200 —
+		// a restart would only start the restore over — and so is an
+		// unpushed backlog, the remote's to fix.
 		if err := s.gitBE.git.storeLostPublic(); err != nil {
 			resp["status"] = "degraded"
 			resp["storeLost"] = err.Error()
-			code = http.StatusServiceUnavailable
+			if errors.Is(err, ErrStoreTaken) {
+				resp["restartRequired"] = true
+				code = http.StatusServiceUnavailable
+			}
 		}
 		// How long ago the cache was last known to be the remote — a full
 		// read or a fetch that found nothing new. A number that keeps

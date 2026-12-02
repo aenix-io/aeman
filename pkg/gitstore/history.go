@@ -29,7 +29,7 @@ func (r *Repo) Walk(from plumbing.Hash, fn func(*object.Commit) (bool, error)) e
 		return err
 	}
 	for h := from; !h.IsZero(); {
-		c, err := object.GetCommit(r.s, h)
+		c, err := object.GetCommit(r.st(), h)
 		if err != nil {
 			return err
 		}
@@ -46,7 +46,7 @@ func (r *Repo) Walk(from plumbing.Hash, fn func(*object.Commit) (bool, error)) e
 }
 
 func (r *Repo) shallows() (map[plumbing.Hash]bool, error) {
-	hs, err := r.s.Shallow()
+	hs, err := r.st().Shallow()
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func (r *Repo) cardLog(id string, limit int, since time.Time) (Log, error) {
 		return Log{}, err
 	}
 	for _, h := range hashes {
-		c, err := object.GetCommit(r.s, h)
+		c, err := object.GetCommit(r.st(), h)
 		if err != nil {
 			return Log{}, err
 		}
@@ -235,7 +235,7 @@ func (r *Repo) indexWalk(from, until plumbing.Hash, shallow map[plumbing.Hash]bo
 		if !until.IsZero() && h == until {
 			return idx, true, nil
 		}
-		c, err := object.GetCommit(r.s, h)
+		c, err := object.GetCommit(r.st(), h)
 		if err != nil {
 			return nil, false, err
 		}
@@ -283,13 +283,13 @@ func shallowFingerprint(shallow map[plumbing.Hash]bool) string {
 // horizon is the earliest time still in the clone: the oldest shallow
 // boundary's author time, or zero when nothing is cut.
 func (r *Repo) horizon() (time.Time, error) {
-	hs, err := r.s.Shallow()
+	hs, err := r.st().Shallow()
 	if err != nil {
 		return time.Time{}, err
 	}
 	var t time.Time
 	for _, h := range hs {
-		c, err := object.GetCommit(r.s, h)
+		c, err := object.GetCommit(r.st(), h)
 		if err != nil {
 			continue
 		}

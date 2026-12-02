@@ -85,6 +85,7 @@ One action = one commit per touched repository. The message is a summary line, a
 ```
 Aeman-Action: <name>            # the action: update, create, delete, move, carry-over, note, …
 Aeman-Action-Id: <ulid>         # shared by every commit of one action, across repositories
+Aeman-Group: <ulid>             # optional: the server's write-group run; a rerun after a lost clone skips a repository that has it
 Aeman-Actor: <login>            # absent when the server acted on its own behalf
 Aeman-Cards: <id> <id> …        # every card the commit touched
 Aeman-Change: <card> <kind> <from> <to>   # one per change the file diff cannot express; "-" = empty
@@ -95,6 +96,8 @@ Aeman-Moved-To: <domain>        # on the source commit of a move
 Author = the actor (email from the server's `--author-email` template); committer = the server identity. A commit that changes nothing is not made. The card's activity feed **is** this history: every field change in a commit is one event with the commit's actor and time; a creation or deletion is one event; a move is the fields it changed. A plugin that writes without trailers still produces a correct feed (the diff says what changed) but without `Aeman-Actor` the event is attributed to the commit author.
 
 **A day is read by COMMITTER time.** "The board as of that evening" is the newest commit whose committer time is at or before it, walked along first parents — so a commit must be stamped with the moment it is WRITTEN, not with the moment its content was authored. A replay (a rejected push re-applied) keeps the original author and takes a fresh committer time, as git's own rebase does. A writer pushing a commit back-dated in its committer field silently makes the record of that day read from another day's tree, with no error anywhere.
+
+Journal-enabled `Repo.Commit` generates a missing `Aeman-Action-Id`. A writer building commits directly should supply a distinct ID for each action and preserve it when rebasing: journal replay uses the message, author and author date to recognize a commit under a new hash. Two ID-less actions with the same author, second and message cannot be distinguished by that fallback; replay refuses an ID-less entry that matches a pushed commit only by key with `ErrJournalAmbiguous`, keeping the journal and branch unchanged for manual recovery.
 
 ## Domains
 

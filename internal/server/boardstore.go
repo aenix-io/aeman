@@ -1294,7 +1294,7 @@ func (b *storeBackend) LoadBoard(ctx context.Context, boardID string) (board.Boa
 		// Deliberately NOT the request context: the detachment is the fix.
 		lctx, cancel := context.WithTimeout(context.Background(), detachedLoadTimeout)
 		defer cancel()
-		fresh, err := b.inner.LoadBoard(lctx, boardID)
+		fresh, err := b.loadRestoring(lctx, boardID)
 		if err != nil {
 			b.store.logger().Warn("board load failed", "board", storeKey(boardID),
 				"dur", time.Since(started), "err", err)
@@ -1317,6 +1317,18 @@ func (b *storeBackend) LoadBoard(ctx context.Context, boardID string) (board.Boa
 	}
 }
 
+// loadRestoring is a full read that first restores a lost store (G90): a
+// read on a clone the cache cleaner removed would fail where a restore
+// makes it succeed.
+func (b *storeBackend) loadRestoring(ctx context.Context, boardID string) (board.Board, error) {
+	if b.git != nil {
+		if err := b.git.storeLost(); err != nil && !b.git.onlyJournalPending() {
+			return board.Board{}, err
+		}
+	}
+	return b.inner.LoadBoard(ctx, boardID)
+}
+
 // revalidate refreshes a stale cache in the background with the requesting
 // user's token (kept past the response via WithoutCancel). Single-flight: when
 // a load is already running its completion will broadcast, so this one backs
@@ -1328,7 +1340,7 @@ func (b *storeBackend) revalidate(ctx context.Context, e *boardEntry, boardID st
 	bctx := context.WithoutCancel(ctx)
 	go func() {
 		defer e.loadMu.Unlock()
-		fresh, err := b.inner.LoadBoard(bctx, boardID)
+		fresh, err := b.loadRestoring(bctx, boardID)
 		if err != nil {
 			// The stale snapshot stays served; tell clients to drop their
 			// revalidation hold and let a later read retry.
@@ -2709,4 +2721,15 @@ func (b *storeBackend) installCreated(ctx context.Context, e *boardEntry, card b
 // and the capacity, which is everything a watcher would want told about.
 func sameSprintState(a, b board.SprintState) bool {
 	return a == b
+}
+
+// keys lists the boards the store holds.
+func (s *boardStore) keys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keys := make([]string, 0, len(s.entries))
+	for k := range s.entries {
+		keys = append(keys, k)
+	}
+	return keys
 }

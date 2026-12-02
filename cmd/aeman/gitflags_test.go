@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -572,6 +573,7 @@ func TestFlagArgsRoundTripThroughTheFlagSet(t *testing.T) {
 		// are the only thing carrying it into the unit.
 		"AEMAN_REPOS":         "shared=https://code.example.org/a.git,closed=https://code.example.org/b.git",
 		"AEMAN_DATA":          "/var/lib/aeman",
+		"AEMAN_STATE":         "/var/lib/aeman-state",
 		"AEMAN_HISTORY":       "3w",
 		"AEMAN_HISTORY_MAX":   "90d",
 		"AEMAN_SYNC_INTERVAL": "30s",
@@ -591,6 +593,12 @@ func TestFlagArgsRoundTripThroughTheFlagSet(t *testing.T) {
 	}
 	if got.DataDir != want.DataDir {
 		t.Errorf("data = %q, want %q", got.DataDir, want.DataDir)
+	}
+	if got.StateDir != want.StateDir {
+		t.Errorf("state = %q, want %q", got.StateDir, want.StateDir)
+	}
+	if got.StateDirIsDefault {
+		t.Error("a state directory named by AEMAN_STATE reads as the default in the unit")
 	}
 	if got.History != want.History || got.HistoryMax != want.HistoryMax ||
 		got.SyncInterval != want.SyncInterval || got.UnpushedWarn != want.UnpushedWarn {
@@ -759,5 +767,70 @@ func TestFlagArgsNeverRendersACredential(t *testing.T) {
 	// above passes on an empty string.
 	if !strings.Contains(rendered, "shared=https://x/a.git") || !strings.Contains(rendered, "closed=https://x/b.git") {
 		t.Fatalf("flagArgs dropped the repositories: %s", rendered)
+	}
+}
+
+func TestFlagArgsResolvesARelativeStateDir(t *testing.T) {
+	cfg := parseGitFlags(t, map[string]string{"AEMAN_REPOS": "board=https://example.com/b.git"},
+		[]string{"--state", filepath.Join(".", "board-state")})
+	args := flagArgs(cfg)
+	i := slices.Index(args, "--state")
+	if i < 0 || i+1 >= len(args) {
+		t.Fatalf("flagArgs rendered no --state: %v", args)
+	}
+	if !filepath.IsAbs(args[i+1]) || filepath.Base(args[i+1]) != "board-state" {
+		t.Fatalf("--state %q is not the absolute directory that was asked for", args[i+1])
+	}
+}
+
+// The state directory holds what the clones must not be the only copy of,
+// so its default is never the cache directory the clones live in, which a
+// cleaner may empty at any time. On Linux it follows XDG_STATE_HOME.
+func TestTheDefaultStateDirIsNotACacheDir(t *testing.T) {
+	if _, err := os.Stat("/data"); err == nil {
+		t.Skip("a /data volume is the default for both")
+	}
+	env := map[string]string{"XDG_STATE_HOME": filepath.Join(t.TempDir(), "xdg-state")}
+	got := defaultStateDir(func(k string) string { return env[k] })
+	if cache, err := os.UserCacheDir(); err == nil && strings.HasPrefix(got, cache) {
+		t.Fatalf("default state dir %q is under the cache dir %q", got, cache)
+	}
+	if filepath.Base(got) != "aeman" {
+		t.Fatalf("default state dir %q is not aeman's own", got)
+	}
+	if runtime.GOOS == "linux" && got != filepath.Join(env["XDG_STATE_HOME"], "aeman") {
+		t.Fatalf("default state dir %q ignores XDG_STATE_HOME", got)
+	}
+}
+
+// A state directory left to its default is marked so: the server serves
+// without a journal when it cannot make it, where one that was asked for
+// stops the start.
+func TestTheStateDirIsMarkedDefaultOnlyWhenNotAskedFor(t *testing.T) {
+	env := map[string]string{"AEMAN_REPOS": "board=https://example.com/b.git"}
+	if cfg := parseGitFlags(t, env, nil); !cfg.StateDirIsDefault {
+		t.Fatal("a state directory nobody named is not marked default")
+	}
+	if cfg := parseGitFlags(t, env, []string{"--state", t.TempDir()}); cfg.StateDirIsDefault {
+		t.Fatal("--state is marked default")
+	}
+	env["AEMAN_STATE"] = t.TempDir()
+	if cfg := parseGitFlags(t, env, nil); cfg.StateDirIsDefault {
+		t.Fatal("AEMAN_STATE is marked default")
+	}
+}
+
+// A unit runs with --state resolved at install, which the daemon would
+// otherwise read as chosen: a default it cannot make would then stop it
+// rather than run it without a journal, as a plain start does.
+func TestFlagArgsKeepsADefaultStateDirectoryADefault(t *testing.T) {
+	env := map[string]string{"AEMAN_REPOS": "board=https://code.example.org/a.git", "HOME": t.TempDir()}
+	want := parseGitFlags(t, env, nil)
+	if !want.StateDirIsDefault {
+		t.Fatal("no --state and no AEMAN_STATE do not read as the default")
+	}
+	got := parseGitFlags(t, map[string]string{}, flagArgs(want))
+	if got.StateDir != want.StateDir || !got.StateDirIsDefault {
+		t.Fatalf("unit state = %q default=%v, want %q as the default", got.StateDir, got.StateDirIsDefault, want.StateDir)
 	}
 }

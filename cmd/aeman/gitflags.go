@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -97,13 +98,15 @@ func parseCommitter(s string) (gitstore.Identity, error) {
 
 // gitFlags holds the parsed values; config turns them into a GitConfig.
 type gitFlags struct {
-	repos                     repoList
-	reposSet                  bool
-	data, history, historyMax string
-	syncInterval, unpushed    string
-	committer, authorEmail    string
-	forge, gitlabURL          string
-	env                       func(string) string
+	repos                  repoList
+	reposSet               bool
+	data, state            string
+	history, historyMax    string
+	syncInterval, unpushed string
+	committer, authorEmail string
+	forge, gitlabURL       string
+	stateIsDefault         bool
+	env                    func(string) string
 }
 
 // addGitFlags registers the git-mode flags on fs. env is the environment
@@ -114,7 +117,9 @@ func addGitFlags(fs *flag.FlagSet, env func(string) string) *gitFlags {
 		g.reposSet = true
 		return g.repos.Set(v)
 	})
-	fs.StringVar(&g.data, "data", "", "directory for clones and the session file (env AEMAN_DATA; default /data if it exists, else the user cache dir)")
+	fs.StringVar(&g.data, "data", "", "directory for the clones, a cache that may be cleaned at any time (env AEMAN_DATA; default /data if it exists, else the user cache dir)")
+	fs.StringVar(&g.state, "state", "", "directory for what must outlive the clones: the journal of writes not pushed yet (env AEMAN_STATE; default /data if it exists, else the user state dir)")
+	fs.BoolVar(&g.stateIsDefault, "state-is-default", false, "--state is the default resolved by `aeman service install`: one that cannot be made runs without a journal instead of stopping the start")
 	fs.StringVar(&g.history, "history", "", "history horizon to load in the background, e.g. 2w (env AEMAN_HISTORY; default 2w)")
 	fs.StringVar(&g.historyMax, "history-max", "", "cap for on-demand history deepening (env AEMAN_HISTORY_MAX; default 1y)")
 	fs.StringVar(&g.syncInterval, "sync-interval", "", "how often to fetch other replicas' commits (env AEMAN_SYNC_INTERVAL; default 15s)")
@@ -222,6 +227,8 @@ func (g *gitFlags) config() (*server.GitConfig, error) {
 	}
 	cfg.AuthorEmail = g.pick(g.authorEmail, "AEMAN_AUTHOR_EMAIL", "")
 	cfg.DataDir = g.pick(g.data, "AEMAN_DATA", defaultDataDir())
+	cfg.StateDir = g.pick(g.state, "AEMAN_STATE", defaultStateDir(g.env))
+	cfg.StateDirIsDefault = g.stateIsDefault || g.state == "" && g.env("AEMAN_STATE") == ""
 	if cfg.App, err = g.githubApp(cfg.Forge); err != nil {
 		return nil, err
 	}
@@ -250,9 +257,12 @@ func flagArgs(cfg *server.GitConfig) []string {
 	// a user service in the home directory. Resolving it here is the
 	// difference between the daemon opening the board and quietly making a
 	// second one beside it.
-	data := cfg.DataDir
+	data, state := cfg.DataDir, cfg.StateDir
 	if abs, err := filepath.Abs(data); err == nil {
 		data = abs
+	}
+	if abs, err := filepath.Abs(state); err == nil && state != "" {
+		state = abs
 	}
 	args = append(args,
 		"--data", data,
@@ -262,6 +272,12 @@ func flagArgs(cfg *server.GitConfig) []string {
 		"--unpushed-warn", cfg.UnpushedWarn.String(),
 		"--committer", fmt.Sprintf("%s <%s>", cfg.Committer.Name, cfg.Committer.Email),
 	)
+	if state != "" {
+		args = append(args, "--state", state)
+		if cfg.StateDirIsDefault {
+			args = append(args, "--state-is-default")
+		}
+	}
 	if cfg.AuthorEmail != "" {
 		args = append(args, "--author-email", cfg.AuthorEmail)
 	}
@@ -493,6 +509,30 @@ func tokenEnvFor(domain string) string {
 		}
 	}
 	return b.String()
+}
+
+// defaultStateDir is where what must outlive the clones lives: /data when
+// the container's volume is there, else a per-user directory the system
+// does not clean — Application Support on macOS, the roaming AppData on
+// Windows, XDG_STATE_HOME (or ~/.local/state) elsewhere.
+func defaultStateDir(env func(string) string) string {
+	if info, err := os.Stat("/data"); err == nil && info.IsDir() {
+		return "/data"
+	}
+	switch runtime.GOOS {
+	case "darwin", "windows":
+		if dir, err := os.UserConfigDir(); err == nil {
+			return filepath.Join(dir, "aeman")
+		}
+	default:
+		if dir := env("XDG_STATE_HOME"); filepath.IsAbs(dir) {
+			return filepath.Join(dir, "aeman")
+		}
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, ".local", "state", "aeman")
+		}
+	}
+	return ""
 }
 
 // defaultDataDir is /data when the container's volume is there, else a

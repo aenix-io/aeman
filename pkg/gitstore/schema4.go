@@ -345,7 +345,7 @@ func schema3Sorted(cards []board.Card) []board.Card {
 // board file (a secondary seeded by hand) reads as the per-repository
 // schema, which MigrateSchema writes into it.
 func schemaAt(r *Repo, h plumbing.Hash) (int, error) {
-	c, err := object.GetCommit(r.s, h)
+	c, err := object.GetCommit(r.st(), h)
 	if err != nil {
 		return 0, err
 	}

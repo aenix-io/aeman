@@ -607,6 +607,7 @@ carry over 12 cards to 2026-08-28
 
 Aeman-Action: carry-over
 Aeman-Action-Id: 01JB4KA0M2P4R6T8V0X2Z4B6D8
+Aeman-Group: 01JB4KA0M3Q5S7U9W1Y3A5C7E9
 Aeman-Actor: kvaps
 Aeman-Cards: 01JB4K2E7QZMX3R8V0N5T9WYC1 01JB4K3M8XTR…
 Aeman-Change: 01JB4K2E7QZMX3R8V0N5T9WYC1 review-sent - timur
@@ -616,6 +617,10 @@ The first line is for humans. The trailers are the machine-readable
 part: `Aeman-Action` is the action name (today's event kinds — `create`,
 `progress`, `stage`, `carry-over`, … — plus the actions that never had an
 event), `Aeman-Action-Id` ties the commits of one action together,
+`Aeman-Group` names the run of the server's write group that made the
+commit — a group run again after its clone was lost skips a repository
+that already holds a commit of that group (G90) — and is optional for
+other writers,
 `Aeman-Actor` the login, `Aeman-Cards` the affected ids.
 `Aeman-Change: <card> <kind> <from> <to>` carries a change whose payload
 is **not a field diff** — `review-sent`/`review-passed` name the
@@ -644,6 +649,8 @@ The push credential is the **server's**, not the user's: several
 replicas each pushing many users' commits cannot use per-user tokens.
 Authorization is ours to check at the API boundary (below).
 
+With a journal enabled, `Repo.Commit` supplies an `Aeman-Action-Id` if the caller omitted it. Replay can then distinguish two actions with the same author, second and summary even after a rebase changes their hashes. An ID-less entry is dropped by its hash, or counted off against the unpushed commits of its author/date/message that are no entry's own: a replay cut short before it rewrote the journal left those, and the next replay gives only the rest. A matching author/date/message on a commit the remote has, under a different hash, is ambiguous: replay returns `ErrJournalAmbiguous` before changing any entry, rather than losing an unpushed action or overwriting a later external edit. This also covers a new journal made from an older clone.
+
 ## Storage engine
 
 ### go-git, filesystem storer, no worktree
@@ -653,15 +660,21 @@ client is **go-git** (v5.19). Objects are written and read through the
 plumbing API — blob, trees along the path, commit — never through a
 worktree: a checkout is a second copy of the data with nothing to do.
 
-The clone lives in a directory under `--data`, next to the session file;
+The clone lives in a directory under `--data`;
 **each replica has its own `--data`** — a clone is a working copy with
-local commits, never shared between processes. **On a persistent
+local commits, never shared between processes. `--data` is a cache: the
+default lives where the system cleans, so a clone may vanish under a
+running process, which restores it (G90). The commits the remote has not
+seen yet are also kept in a journal under `--state`, outside the cache
+(G98), so a clone cleaned away loses nothing. **On a persistent
 volume**, which is what the shipped compose file mounts: a container restart *and* a node reboot keep unpushed commits.
 A tmpfs volume is acceptable and is the same code — the trade is
 stated, not hidden: it survives a container restart but not a reboot,
 and the loose objects (below) live in RAM. Either way the clone is
 inspectable with `git log`, the property that made the "cache lost"
 hunts survivable. The storer is a one-line swap if that ever changes.
+
+Restore waits for an in-flight push and its rejection-check fetch before reopening or cloning into the same directory: the old filesystem storer can still write refs at that path. This exclusion is separate from the commit lock, so normal writes do not wait for a push. Concurrent requests receive a retryable refusal while restore or journal replay runs rather than waiting on its network operations.
 
 Seven things the research found in go-git, each closed in code over its
 public API — none is optional:
@@ -697,7 +710,7 @@ public API — none is optional:
    transport is **HTTPS with a token** — faster on every operation (a
    no-op fetch is 0.2 s vs 1.4 s), no host keys, and the same shape on
    every forge. SSH remains possible with an explicit `known_hosts`.
-7. A received pack that does not parse — a transfer cut by the sync deadline — leaves its `tmp_pack_*` file behind, still open. The pack write removes the temporary packs when it fails; without that, a clone stuck on a fetch that never fits the deadline filled the disk one partial pack per tick. At start the clone's partial packs are removed as well, and a clone directory without `HEAD` that still holds files, or with `HEAD` but without its branch while it holds another local branch, a ref it cannot read or any object, is renamed to `<dir>.lost-<unix time>` and cloned afresh; one that is a symlink or cannot be renamed refuses the start. A directory with `HEAD`, no branch, every ref readable and no object is emptied and cloned into. Every start warns about each `<dir>.lost-*` still on disk.
+7. A received pack that does not parse — a transfer cut by the sync deadline — leaves its `tmp_pack_*` file behind, still open. The pack write removes the temporary packs when it fails; without that, a clone stuck on a fetch that never fits the deadline filled the disk one partial pack per tick. At start the clone's partial packs are removed as well, and a clone directory without `HEAD` that still holds files, or with `HEAD` but without its branch while it holds another local branch, a ref it cannot read or any object, is renamed to `<dir>.lost-<unix time>` and cloned afresh — or, when its branch points at the commit the journal was last written at, removed, since the journal then holds what the copy was kept for (G98); one that is a symlink or cannot be renamed refuses the start. A directory with `HEAD`, no branch, every ref readable and no object is emptied and cloned into. Every start warns about each `<dir>.lost-*` still on disk.
 
 ### Cache and write queue
 
@@ -890,7 +903,8 @@ repository are not built, the design just does not prevent them.
 | --- | --- | --- | --- |
 | `--repo name=url` (repeatable) | `AEMAN_REPOS` | — | the board's domains, primary first |
 | — | `AEMAN_GIT_TOKEN` | — | push/fetch credential (HTTPS) |
-| `--data` | `AEMAN_DATA` | `/data` | clones and session file |
+| `--data` | `AEMAN_DATA` | `/data` | the clones, a cache |
+| `--state` | `AEMAN_STATE` | `/data`, else the user state dir | the journals of unpushed commits |
 | `--history` | `AEMAN_HISTORY` | `2w` | background deepening horizon |
 | `--history-max` | `AEMAN_HISTORY_MAX` | `1y` | cap for on-demand deepening |
 | `--sync-interval` | `AEMAN_SYNC_INTERVAL` | `15s` | fetch cadence for remote changes |
@@ -903,7 +917,7 @@ documented in `docs/api.md` under configuration.
 
 ### `aeman mcp`
 
-The MCP server takes the same `--repo`/`--data`/`--history` flags and **owns its own store**: its own clone under `--data`, cache, commit and push workers. It pushes with `AEMAN_GIT_TOKEN` — or a repository's own `AEMAN_GIT_TOKEN_<NAME>` — else with a GitHub App if one is configured, else with the first answer from the credential chain: the forge's own variables (`GITHUB_TOKEN`/`GH_TOKEN`, `GITLAB_TOKEN`), then the OS keychain written by `aeman login`, then the forge CLI's stored token (`gh auth token` / `glab config get token --host <host>`). The actor is whoever that credential belongs to, `AEMAN_GIT_TOKEN` excepted: it names a push credential and never named a person. A credential whose owner cannot currently be resolved may still use read-only MCP tools, including `carry_over` with `dryRun=true`, but its mutations are refused before they touch the cache or write queue; an empty actor remains reserved for work the server performs itself. On exit it drains like the server does (`waitDrained`), so a client that closes the pipe right after a mutation does not lose it; a kill leaves the commits on disk for the next start to push. The `/mcp` endpoint inside `aeman serve` shares the server's store, as it does now.
+The MCP server takes the same `--repo`/`--data`/`--state`/`--history` flags and **owns its own store**: its own clone under `--data`, cache, commit and push workers. It pushes with `AEMAN_GIT_TOKEN` — or a repository's own `AEMAN_GIT_TOKEN_<NAME>` — else with a GitHub App if one is configured, else with the first answer from the credential chain: the forge's own variables (`GITHUB_TOKEN`/`GH_TOKEN`, `GITLAB_TOKEN`), then the OS keychain written by `aeman login`, then the forge CLI's stored token (`gh auth token` / `glab config get token --host <host>`). The actor is whoever that credential belongs to, `AEMAN_GIT_TOKEN` excepted: it names a push credential and never named a person. A credential whose owner cannot currently be resolved may still use read-only MCP tools, including `carry_over` with `dryRun=true`, but its mutations are refused before they touch the cache or write queue; an empty actor remains reserved for work the server performs itself. On exit it drains like the server does (`waitDrained`), so a client that closes the pipe right after a mutation does not lose it; a kill leaves the commits on disk for the next start to push. The `/mcp` endpoint inside `aeman serve` shares the server's store, as it does now.
 
 The PROCESS claims the data directory, not the store: `aeman serve` and `aeman mcp` each take an exclusive lock on `<data>/lock` before they open anything and hold it until they exit, and a second one over the same directory is refused at start rather than left to race the first on the same clone. A start waits a few seconds first, because the process holding it may be leaving: `aeman mcp` keeps the claim until its exit drain has pushed what the client wrote, so a client restarting its server lands inside that window. The distinction is load-bearing — a start whose board cannot be opened because the GitHub App is not installed yet stays up serving a setup page, having already made the clone directories, so the claim has to outlive the failed open. A file system that does not implement locks at all refuses the start too, naming itself, so the data directory has to be a local one. Several clients on one board therefore share one process: `--listen host:port` serves the same tool set over Streamable HTTP on loopback (`/mcp`, plus `GET /healthz`) instead of stdio, and `aeman service install` runs that daemon under launchd or systemd. The stop is the server's: the write queue drains with the port still open, then the connections are given a few seconds.
 

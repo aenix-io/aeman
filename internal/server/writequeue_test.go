@@ -23,10 +23,15 @@ type wbBackend struct {
 	progressCalls        int
 	gate                 chan struct{} // nil = no gating
 	fail                 bool
+	loadDelay            time.Duration
 	sprintWrites         []string
 }
 
 func (w *wbBackend) LoadBoard(_ context.Context, _ string) (board.Board, error) {
+	w.mu.Lock()
+	delay := w.loadDelay
+	w.mu.Unlock()
+	time.Sleep(delay)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.loads++
@@ -587,4 +592,45 @@ func TestARequestsWritesWaitForTheRequest(t *testing.T) {
 		defer e.mu.Unlock()
 		return e.unsynced() == 0
 	})
+}
+
+// A drained queue is one whose worker has finished, not one with nothing
+// left to send: after a failed write the worker still re-reads the board to
+// roll the cache back, and a process that stops — or a test that ends — the
+// moment the last write leaves the queue cuts that re-read short.
+func TestWaitDrainedWaitsForTheRollbackReload(t *testing.T) {
+	inner := &wbBackend{board: watchBoard(), fail: true}
+	store := newBoardStore()
+	be := &storeBackend{inner: inner, store: store}
+	bd, err := be.LoadBoard(context.Background(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner.mu.Lock()
+	inner.loadDelay = 200 * time.Millisecond
+	inner.mu.Unlock()
+
+	if err := be.SetProgress(context.Background(), bd, bd.Cards[0], 80); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	store.waitDrained(ctx)
+	if loads, _ := inner.counts(); loads != 2 {
+		t.Fatalf("loads when the queue reads drained = %d, want the rollback re-read done", loads)
+	}
+}
+
+// A worker that stops on its context lets the next write start another: a
+// queue still marked as draining would hold its writes until a restart.
+func TestADrainStoppedByItsContextLetsTheNextWriteStartOne(t *testing.T) {
+	e := &boardEntry{draining: true, pending: []pendingOp{{notBefore: time.Now().Add(time.Hour)}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	(&storeBackend{}).drain(ctx, e)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.draining {
+		t.Fatal("the queue is still marked as draining after its worker stopped")
+	}
 }

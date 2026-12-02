@@ -36,9 +36,10 @@ service:
   type: ClusterIP
   port: 8765
 
-# /data holds the shallow clones of the board repositories and the session
-# store (sign-ins and MCP clients). Losing it costs a re-clone and a re-login,
-# never board data — the repositories are the source of truth.
+# /data holds the shallow clones of the board repositories, the session store
+# (sign-ins and MCP clients) and, by default, the journal of writes not pushed
+# yet (--state). Losing it costs a re-clone, a re-login and any write the
+# remote had not taken yet; keep it persistent.
 persistence:
   enabled: true
   storageClass: ""

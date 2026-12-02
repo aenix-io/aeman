@@ -14,12 +14,12 @@ import (
 // copyObjects brings every object of one repository into another, so a walk
 // there can see commits it never fetched.
 func copyObjects(from, to *Repo) error {
-	iter, err := from.s.IterEncodedObjects(plumbing.AnyObject)
+	iter, err := from.st().IterEncodedObjects(plumbing.AnyObject)
 	if err != nil {
 		return err
 	}
 	return iter.ForEach(func(o plumbing.EncodedObject) error {
-		_, err := to.s.SetEncodedObject(o)
+		_, err := to.st().SetEncodedObject(o)
 		return err
 	})
 }

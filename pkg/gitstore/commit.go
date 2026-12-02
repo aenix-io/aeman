@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	git "github.com/go-git/go-git/v5"
@@ -46,12 +49,27 @@ type Options struct {
 	// history. Empty (an in-memory store, or a caller that did not set it)
 	// makes Maintain a no-op.
 	Dir string
+	// Journal is the file that keeps the unpushed commits outside the
+	// clone (journal.go); empty keeps none. It belongs outside the clone's
+	// directory, somewhere the system does not clean.
+	Journal string
+	// JournalMax is the size past which Commit is refused while the journal
+	// waits for a push; zero means DefaultJournalMax.
+	JournalMax int64
 }
 
 // Repo is one domain's repository: a go-git object store and the branch the
 // board lives on. Writes are serialised — one writer per repository.
 type Repo struct {
-	s      storage.Storer
+	// sv is the object store, swapped whole by Adopt when the clone is
+	// made again; read it through st.
+	sv atomic.Pointer[storerRef]
+	// gen counts the stores Adopt took in: a push names the store it was
+	// made from by it.
+	gen atomic.Uint64
+	// token is what storeTokenFile held when this store was opened; a clone
+	// made again into dir writes another. Under mu.
+	token  string
 	opts   Options
 	branch plumbing.ReferenceName
 	dir    string // on-disk path for `git repack`; empty = no repack
@@ -84,6 +102,15 @@ type Repo struct {
 	asOfHead    plumbing.Hash
 	asOfHorizon string
 	asOfSeen    []resolvedAt
+	// journalMu guards the journal file and what is known about it; it is
+	// taken after mu, never before.
+	journalMu   sync.Mutex
+	journalSize int64
+	journalErr  error
+	// journalTaken: this store has taken the journal in — there was none
+	// when it was opened, or ReplayJournal ran on it. Until then the
+	// journal may hold commits the store lacks, and is left alone.
+	journalTaken bool
 }
 
 // snapshotAt returns the memoized snapshot for a tip, if that is the tip it
@@ -115,7 +142,8 @@ type Action struct {
 	// never had one (carry-over, rename-scope, import, sweep, …).
 	Name string
 	// ID ties the commits of one action together across domains; empty
-	// for single-domain actions that need no correlation.
+	// for single-domain actions that need no correlation. Commit mints one
+	// when a journal is enabled and none was supplied.
 	ID string
 	// Actor is the login; empty means the server acted on its own.
 	Actor string
@@ -131,6 +159,15 @@ type Action struct {
 	// migration marks its reconcile commit this way. Keys are written
 	// verbatim and must start with "Aeman-".
 	Trailers map[string]string
+	// Group names one run of a write group (Aeman-Group); a rerun of the
+	// same group carries the same id. Empty for a write with no group.
+	Group string
+	// RerunSince marks a group run again after its store was lost: a
+	// repository whose history has a commit of this Group from RerunSince
+	// on took its share before the loss — kept, or brought back by the
+	// journal — and takes no second one, which would repeat a delta like an
+	// appended note. Zero for a first run.
+	RerunSince time.Time
 	// AllowEmpty makes a commit even when no file changed: an annotation —
 	// the migration records an event whose payload is not a field. Live
 	// actions never set it; a no-op stays a no-op.
@@ -161,6 +198,7 @@ func Init(s storage.Storer, opts Options) (*Repo, error) {
 	if err := s.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, r.branch)); err != nil {
 		return nil, err
 	}
+	r.token = r.claimStore()
 	return r, nil
 }
 
@@ -169,14 +207,55 @@ func Open(s storage.Storer, opts Options) *Repo {
 	return wrap(s, opts)
 }
 
+var defaultBranch = plumbing.NewBranchReferenceName("main")
+
 func wrap(s storage.Storer, opts Options) *Repo {
 	if opts.Branch == "" {
-		opts.Branch = plumbing.NewBranchReferenceName("main")
+		opts.Branch = defaultBranch
 	}
 	if opts.AuthorEmail == nil {
 		opts.AuthorEmail = func(login string) string { return login + "@aeman" }
 	}
-	return &Repo{s: s, opts: opts, branch: opts.Branch, dir: opts.Dir}
+	r := &Repo{opts: opts, branch: opts.Branch, dir: opts.Dir}
+	r.sv.Store(&storerRef{s})
+	r.journalTaken = !journalExists(opts.Journal)
+	r.token = r.claimStore()
+	return r
+}
+
+// storeTokenFile names one store in its directory. Not the HEAD file's
+// identity: ext4 hands a removed file's inode to the next one created.
+const storeTokenFile = "aeman-store"
+
+// claimStore reads the directory's store token, writing a fresh one into a
+// store that has none; "" when there is no on-disk store yet.
+func (r *Repo) claimStore() string {
+	if r.dir == "" {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "HEAD")); err != nil {
+		return ""
+	}
+	path := filepath.Join(r.dir, storeTokenFile)
+	if b, err := os.ReadFile(path); err == nil && len(b) > 0 { //nolint:gosec // the store's own directory
+		return string(b)
+	}
+	token := NewID(time.Now())
+	if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
+		return ""
+	}
+	return token
+}
+
+// replacedOnDisk says dir no longer holds this store: removed, or a clone
+// made again there, which the old storer's writes would land in. Under mu or
+// packMu, both of which Adopt holds while it swaps the token.
+func (r *Repo) replacedOnDisk() bool {
+	if r.token == "" {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(r.dir, storeTokenFile)) //nolint:gosec // the store's own directory
+	return err != nil || string(b) != r.token
 }
 
 // resolvedAt is a moment answered: the newest commit made at or before it,
@@ -243,7 +322,44 @@ func (r *Repo) asOfResolved(at time.Time, head plumbing.Hash, horizon string, h 
 }
 
 // Storer exposes the underlying object store (for sync and tests).
-func (r *Repo) Storer() storage.Storer { return r.s }
+func (r *Repo) Storer() storage.Storer { return r.st() }
+
+type storerRef struct{ storage.Storer }
+
+func (r *Repo) st() storage.Storer { return r.sv.Load().Storer }
+
+// Adopt takes over another Repo's object store — a clone made again into the
+// directory this one's store lost — so every holder of this Repo keeps using
+// it. Both must be the same branch and directory. The memos built over the
+// old store are dropped: the new one may be shallower and holds none of the
+// old commits the remote never saw. A read already walking the old store —
+// one that does not hold the writers' lock — may fail once; the next one
+// reads the new store.
+func (r *Repo) Adopt(fresh *Repo) error {
+	if fresh.branch != r.branch || fresh.dir != r.dir {
+		return fmt.Errorf("gitstore: adopt %s at %q into %s at %q: not the same store", fresh.branch, fresh.dir, r.branch, r.dir)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.packMu.Lock()
+	r.sv.Store(fresh.sv.Load())
+	r.gen.Add(1)
+	r.token = fresh.token
+	r.packMu.Unlock()
+	r.idxMu.Lock()
+	r.idx = nil
+	r.idxMu.Unlock()
+	r.snapMu.Lock()
+	r.snapHead, r.snap = plumbing.ZeroHash, nil
+	r.snapMu.Unlock()
+	r.asOfMu.Lock()
+	r.asOfHead, r.asOfHorizon, r.asOfSeen = plumbing.ZeroHash, "", nil
+	r.asOfMu.Unlock()
+	r.journalMu.Lock()
+	r.journalTaken = !journalExists(r.opts.Journal)
+	r.journalMu.Unlock()
+	return nil
+}
 
 // Dir is the on-disk path of a filesystem-backed store, empty for an
 // in-memory one. A caller pushes through the system git only when it is set.
@@ -254,7 +370,7 @@ func (r *Repo) Branch() plumbing.ReferenceName { return r.branch }
 
 // Head is the branch tip, or the zero hash when the branch is unborn.
 func (r *Repo) Head() plumbing.Hash {
-	ref, err := r.s.Reference(r.branch)
+	ref, err := r.st().Reference(r.branch)
 	if err != nil {
 		return plumbing.ZeroHash
 	}
@@ -263,7 +379,7 @@ func (r *Repo) Head() plumbing.Hash {
 
 // CommitObject reads a commit.
 func (r *Repo) CommitObject(h plumbing.Hash) (*object.Commit, error) {
-	return object.GetCommit(r.s, h)
+	return object.GetCommit(r.st(), h)
 }
 
 // Commit applies the writes on top of the branch tip and records them as
@@ -277,17 +393,25 @@ func (r *Repo) Commit(a Action, writes []FileWrite) (plumbing.Hash, error) {
 	if when.IsZero() {
 		when = time.Now()
 	}
+	if a.ID == "" && r.opts.Journal != "" {
+		a.ID = NewID(when)
+	}
 	committer := object.Signature{Name: r.opts.Committer.Name, Email: r.opts.Committer.Email, When: when}
 	author := committer
 	if a.Actor != "" {
 		author = object.Signature{Name: a.Actor, Email: r.opts.AuthorEmail(a.Actor), When: when}
 	}
-	return r.commitLocked(a.message(), author, committer, writes, a.AllowEmpty)
+	if err := r.journalRefuses(); err != nil {
+		return plumbing.ZeroHash, err
+	}
+	return r.commitLocked(a.message(), author, committer, writes, a.AllowEmpty, true)
 }
 
 // commitLocked is Commit with the lock held and the message and signatures
 // already decided — what a replay uses to record a commit again verbatim.
-func (r *Repo) commitLocked(msg string, author, committer object.Signature, writes []FileWrite, allowEmpty bool) (plumbing.Hash, error) {
+// journal writes the journal with the new commit in it before the branch
+// moves (journal.go); a replay passes false and writes it once at its end.
+func (r *Repo) commitLocked(msg string, author, committer object.Signature, writes []FileWrite, allowEmpty, journal bool) (plumbing.Hash, error) {
 	if err := r.CheckStore(); err != nil {
 		return plumbing.ZeroHash, err
 	}
@@ -323,15 +447,26 @@ func (r *Repo) commitLocked(msg string, author, committer object.Signature, writ
 	if !head.IsZero() {
 		c.ParentHashes = []plumbing.Hash{head}
 	}
-	o := r.s.NewEncodedObject()
+	o := r.st().NewEncodedObject()
 	if err := c.Encode(o); err != nil {
 		return plumbing.ZeroHash, err
 	}
-	h, err := r.s.SetEncodedObject(o)
+	h, err := r.st().SetEncodedObject(o)
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}
-	if err := r.s.SetReference(plumbing.NewHashReference(r.branch, h)); err != nil {
+	if journal {
+		if err := r.syncJournalHeld(h); err != nil {
+			return plumbing.ZeroHash, err
+		}
+	}
+	if err := r.st().SetReference(plumbing.NewHashReference(r.branch, h)); err != nil {
+		if journal {
+			// The journal should not keep a commit the caller is told
+			// failed; if this rewrite fails too, it does, and a replay
+			// gives the write after all.
+			_ = r.syncJournalHeld(head)
+		}
 		return plumbing.ZeroHash, err
 	}
 	return h, nil
@@ -353,6 +488,9 @@ func (a Action) message() string {
 	b.WriteString("\n\nAeman-Action: " + oneLine(a.Name) + "\n")
 	if a.ID != "" {
 		b.WriteString("Aeman-Action-Id: " + oneLine(a.ID) + "\n")
+	}
+	if a.Group != "" {
+		b.WriteString("Aeman-Group: " + oneLine(a.Group) + "\n")
 	}
 	if a.Actor != "" {
 		b.WriteString("Aeman-Actor: " + oneLine(a.Actor) + "\n")
@@ -397,6 +535,7 @@ func dash(s string) string {
 type Trailers struct {
 	Action   string
 	ActionID string
+	Group    string
 	Actor    string
 	Cards    []string
 	Changes  []Change
@@ -421,6 +560,8 @@ func ParseTrailers(msg string) Trailers {
 			tr.Action = val
 		case "Aeman-Action-Id":
 			tr.ActionID = val
+		case "Aeman-Group":
+			tr.Group = val
 		case "Aeman-Actor":
 			tr.Actor = val
 		case "Aeman-Cards":
@@ -469,7 +610,7 @@ func (r *Repo) loadRoot(head plumbing.Hash) (*dir, error) {
 	if head.IsZero() {
 		return &dir{entries: map[string]*entry{}, loaded: true}, nil
 	}
-	c, err := object.GetCommit(r.s, head)
+	c, err := object.GetCommit(r.st(), head)
 	if err != nil {
 		return nil, err
 	}
@@ -487,7 +628,7 @@ func (r *Repo) load(d *dir) error {
 	if d.hash.IsZero() {
 		return nil
 	}
-	t, err := object.GetTree(r.s, d.hash)
+	t, err := object.GetTree(r.st(), d.hash)
 	if err != nil {
 		return err
 	}
@@ -552,7 +693,7 @@ func (r *Repo) apply(root *dir, w FileWrite) (bool, error) {
 }
 
 func (r *Repo) putBlob(data []byte) (plumbing.Hash, error) {
-	o := r.s.NewEncodedObject()
+	o := r.st().NewEncodedObject()
 	o.SetType(plumbing.BlobObject)
 	o.SetSize(int64(len(data)))
 	w, err := o.Writer()
@@ -565,7 +706,7 @@ func (r *Repo) putBlob(data []byte) (plumbing.Hash, error) {
 	if err := w.Close(); err != nil {
 		return plumbing.ZeroHash, err
 	}
-	return r.s.SetEncodedObject(o)
+	return r.st().SetEncodedObject(o)
 }
 
 // writeTree writes every dirty directory bottom-up and returns the root
@@ -593,11 +734,11 @@ func (r *Repo) writeTree(d *dir) (plumbing.Hash, error) {
 		return plumbing.ZeroHash, nil
 	}
 	sortTreeEntries(t.Entries)
-	o := r.s.NewEncodedObject()
+	o := r.st().NewEncodedObject()
 	if err := t.Encode(o); err != nil {
 		return plumbing.ZeroHash, err
 	}
-	h, err := r.s.SetEncodedObject(o)
+	h, err := r.st().SetEncodedObject(o)
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}
@@ -627,7 +768,7 @@ func (r *Repo) ReadFile(p string) ([]byte, error) {
 	if head.IsZero() {
 		return nil, ErrNotFound
 	}
-	c, err := object.GetCommit(r.s, head)
+	c, err := object.GetCommit(r.st(), head)
 	if err != nil {
 		return nil, err
 	}

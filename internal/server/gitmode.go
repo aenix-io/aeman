@@ -72,6 +72,14 @@ type GitConfig struct {
 	Forge forge.Forge
 	// DataDir holds the clones (<DataDir>/repos/<name>).
 	DataDir string
+	// StateDir holds what must outlive the clones: the journal of commits
+	// not pushed yet (journal.go). The clones are a cache; this is not.
+	// Empty keeps no journal.
+	StateDir string
+	// StateDirIsDefault: nobody chose StateDir. One that cannot be made then
+	// leaves the server without a journal, with a warning, as it ran before
+	// there was one; a chosen one that cannot be made stops the start.
+	StateDirIsDefault bool
 	// History is the background deepening horizon; zero disables it.
 	History time.Duration
 	// HistoryMax caps on-demand deepening — a card's log cut by the horizon
@@ -181,15 +189,20 @@ var errQueueNotDrained = errors.New("the write queue did not drain")
 func (g *GitBackend) UnpushedAge() time.Duration { return g.be.unpushedAge(storeKey(g.board)) }
 
 // StoreLost reports the data directory removed under this process — see
-// G90/G91 in docs/design/behavior-matrix.md. Once set it stays set: only a
-// restart recovers. The error is errStoreLostPublic, which names no path.
+// G90/G91 in docs/design/behavior-matrix.md — and never waits on a restore.
+// ErrStoreRestoring is a loss the process is repairing by itself;
+// ErrStoreTaken, which only a restart cures, a directory another process
+// took. Neither names a path.
 func (g *GitBackend) StoreLost() error { return g.be.git.storeLostPublic() }
 
-// Close releases this process's claim on the data directory, so the next
-// `aeman serve` or `aeman mcp` may open the clones. It does not stop the
-// background sync, so it belongs on a process's way out rather than
-// mid-life.
-func (g *GitBackend) Close() error { return g.lock.Close() }
+// Close stops the background sync and maintenance and releases this
+// process's claim on the data directory, so the next `aeman serve` or
+// `aeman mcp` may open the clones. It does not drain the queue (Drain does),
+// so it belongs on a process's way out rather than mid-life.
+func (g *GitBackend) Close() error {
+	g.be.git.stop()
+	return g.lock.Close()
+}
 
 // openGitStore is the shared core: clone or reopen every domain under the
 // data dir, check each has a board, build the store backend with its sync.
@@ -218,6 +231,20 @@ func openGitStore(store *boardStore, cfg *GitConfig, log *slog.Logger, lock *dat
 	if cfg.AuthorEmail != "" {
 		tpl := cfg.AuthorEmail
 		opts.AuthorEmail = func(login string) string { return strings.ReplaceAll(tpl, "{login}", login) }
+	}
+	journals := ""
+	if cfg.StateDir != "" {
+		var err error
+		if journals, err = prepareJournals(cfg.StateDir, cfg.DataDir, log); err != nil {
+			if !cfg.StateDirIsDefault {
+				return nil, err
+			}
+			log.Warn("the default state directory cannot be made; running without a journal, so a write not pushed yet lives only in the cache — set --state to keep one",
+				"state", cfg.StateDir, "err", err)
+		}
+	}
+	if cfg.StateDir == "" && cfg.StateDirIsDefault {
+		log.Warn("no default state directory could be found (no home directory); running without a journal, so a write not pushed yet lives only in the cache — set --state to keep one")
 	}
 	domains := make([]gitDomain, 0, len(cfg.Repos))
 	seen := map[string]bool{}
@@ -248,43 +275,16 @@ func openGitStore(store *boardStore, cfg *GitConfig, log *slog.Logger, lock *dat
 			// renewed between two pushes is picked up without re-wiring.
 			remote.Auth = cfg.App.GitAuthFor(spec.URL)
 		}
-		repo, reopened, err := cloneOrOpen(dir, remote, opts, spec.URL, log)
+		ropts := opts
+		if journals != "" {
+			ropts.Journal = filepath.Join(journals, spec.Name+".json")
+		}
+		repo, err := openDomain(dir, spec, remote, ropts, log)
 		if err != nil {
 			return nil, err
 		}
-		if reopened {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			tip, _, fetchErr := repo.Fetch(ctx, remote)
-			cancel()
-			if fetchErr != nil {
-				if !recoverableRefreshError(fetchErr) {
-					return nil, fmt.Errorf("refresh %s: %w", spec.URL, fetchErr)
-				}
-				log.Warn("startup refresh failed; serving the intact local snapshot",
-					"repo", spec.Name, "err", fetchErr)
-			} else if _, err := repo.Rebase(tip); err != nil {
-				return nil, fmt.Errorf("adopt refreshed %s: %w", spec.URL, err)
-			}
-		}
-		if !repo.Head().IsZero() {
-			// G18: an older schema is brought up to date before anything is
-			// served; a newer one is refused right here.
-			migrated, err := gitstore.MigrateSchema(repo)
-			if err != nil {
-				return nil, fmt.Errorf("schema of %s: %w", spec.URL, err)
-			}
-			if migrated {
-				log.Info("repository schema migrated", "repo", spec.Name, "schema", gitstore.SchemaVersion)
-			}
-		}
-		if _, err := gitstore.Load(repo); err != nil {
-			if errors.Is(err, gitstore.ErrEmptyRepository) {
-				return nil, initHint(spec.URL)
-			}
-			return nil, fmt.Errorf("read %s: %w", spec.URL, err)
-		}
-		log.Info("backend repository loaded", "repo", spec.Name, "reopened", reopened)
-		domains = append(domains, gitDomain{Domain: gitstore.Domain{Name: spec.Name, Repo: repo}, remote: remote})
+		domains = append(domains, gitDomain{Domain: gitstore.Domain{Name: spec.Name, Repo: repo}, remote: remote,
+			restore: &domainRestore{dir: dir, opts: ropts, url: spec.URL}})
 	}
 	if err := migrateOrdering(domains, log); err != nil {
 		return nil, err
@@ -321,6 +321,54 @@ func openGitStore(store *boardStore, cfg *GitConfig, log *slog.Logger, lock *dat
 		// Issue/PR titles in card descriptions are read with the push
 		// credential — the store has no per-visitor token any more.
 		Links: links}), nil
+}
+
+// openDomain clones or reopens one repository and brings it up to date
+// before anything is served: the refresh of a reopened clone, its journal,
+// its schema, and a read that proves it is a board.
+func openDomain(dir string, spec RepoSpec, remote gitstore.Remote, opts gitstore.Options, log *slog.Logger) (*gitstore.Repo, error) {
+	repo, reopened, err := cloneOrOpen(dir, remote, opts, spec.URL, log)
+	if err != nil {
+		return nil, err
+	}
+	// Before the refresh: a rebase gives the clone's unpushed commits new
+	// hashes, and the journal finds them by the old ones.
+	if err := replayJournal(repo, remote, spec.Name, log); err != nil {
+		return nil, err
+	}
+	if reopened {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		tip, _, fetchErr := repo.Fetch(ctx, remote)
+		cancel()
+		if fetchErr != nil {
+			if !recoverableRefreshError(fetchErr) {
+				return nil, fmt.Errorf("refresh %s: %w", spec.URL, fetchErr)
+			}
+			log.Warn("startup refresh failed; serving the intact local snapshot",
+				"repo", spec.Name, "err", fetchErr)
+		} else if _, err := repo.Rebase(tip); err != nil {
+			return nil, fmt.Errorf("adopt refreshed %s: %w", spec.URL, err)
+		}
+	}
+	if !repo.Head().IsZero() {
+		// G18: an older schema is brought up to date before anything is
+		// served; a newer one is refused right here.
+		migrated, err := gitstore.MigrateSchema(repo)
+		if err != nil {
+			return nil, fmt.Errorf("schema of %s: %w", spec.URL, err)
+		}
+		if migrated {
+			log.Info("repository schema migrated", "repo", spec.Name, "schema", gitstore.SchemaVersion)
+		}
+	}
+	if _, err := gitstore.Load(repo); err != nil {
+		if errors.Is(err, gitstore.ErrEmptyRepository) {
+			return nil, initHint(spec.URL)
+		}
+		return nil, fmt.Errorf("read %s: %w", spec.URL, err)
+	}
+	log.Info("backend repository loaded", "repo", spec.Name, "reopened", reopened)
+	return repo, nil
 }
 
 // migrateOrdering brings the board to schema 4 — the ordering model, which
@@ -388,8 +436,18 @@ func initHint(url string) error {
 var cloneRepo = gitstore.Clone
 
 // cloneOrOpen reopens an existing clone (its unpushed commits included) or
-// makes a shallow one; a shallow clone that fails is retried in full.
+// makes a shallow one; a shallow clone that fails is retried in full. A
+// damaged clone is set aside — it may hold the only copy of a commit —
+// unless the journal covers its branch (gitstore.JournalCovers), and then it
+// is removed.
 func cloneOrOpen(dir string, remote gitstore.Remote, opts gitstore.Options, url string, log *slog.Logger) (*gitstore.Repo, bool, error) {
+	var storer *filesystem.Storage
+	damaged := func(why string) error {
+		if gitstore.JournalCovers(storer, opts) {
+			return discardClone(dir, why, url, log)
+		}
+		return setAside(dir, why, url, log)
+	}
 	opts.Dir = dir // where Maintain runs `git repack`
 	reportSetAside(dir, url, log)
 	// A tmp_pack_* is a pack whose write never finished; nothing reads it.
@@ -414,7 +472,7 @@ func cloneOrOpen(dir string, remote gitstore.Remote, opts gitstore.Options, url 
 	if dropped > 0 {
 		log.Warn("dropped partial packs", "repo", url, "count", dropped)
 	}
-	storer := filesystem.NewStorage(osfs.New(dir), cache.NewObjectLRUDefault())
+	storer = filesystem.NewStorage(osfs.New(dir), cache.NewObjectLRUDefault())
 	existing := gitstore.Open(storer, opts)
 	switch err := existing.CheckStore(); {
 	case err == nil:
@@ -438,7 +496,7 @@ func cloneOrOpen(dir string, remote gitstore.Remote, opts gitstore.Options, url 
 			why = "has no " + existing.Branch().Short() + " branch but holds objects"
 		}
 		if why != "" {
-			if err := setAside(dir, why, url, log); err != nil {
+			if err := damaged(why); err != nil {
 				return nil, false, err
 			}
 		} else if err := emptyDir(dir); err != nil {
@@ -451,7 +509,7 @@ func cloneOrOpen(dir string, remote gitstore.Remote, opts gitstore.Options, url 
 		if !holdsAFile(dir) {
 			break
 		}
-		if err := setAside(dir, "has no HEAD", url, log); err != nil {
+		if err := damaged("has no HEAD"); err != nil {
 			return nil, false, err
 		}
 		storer = filesystem.NewStorage(osfs.New(dir), cache.NewObjectLRUDefault())

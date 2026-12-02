@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"sort"
 	"time"
 
@@ -42,6 +43,8 @@ type RebaseResult struct {
 func (r *Repo) Rebase(tip plumbing.Hash) (RebaseResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// After the replay, never between its reset and its commits.
+	defer func() { _ = r.syncJournalHeld(r.Head()) }()
 	var res RebaseResult
 	head := r.Head()
 	if head == tip {
@@ -105,7 +108,7 @@ func (r *Repo) Rebase(tip plumbing.Hash) (RebaseResult, error) {
 		// holding the next day's work. Git's own rebase does the same.
 		committer := c.Committer
 		committer.When = time.Now()
-		h, err := r.commitLocked(c.Message, c.Author, committer, writes, false)
+		h, err := r.commitLocked(c.Message, c.Author, committer, writes, false, false)
 		if err != nil {
 			return restore(err)
 		}
@@ -122,28 +125,74 @@ func (r *Repo) Rebase(tip plumbing.Hash) (RebaseResult, error) {
 // first: from the tip back to the last known remote tip (within the loaded
 // history).
 func (r *Repo) UnpushedCommits() ([]*object.Commit, error) {
+	return r.unpushedFrom(r.Head())
+}
+
+// unpushedFrom is UnpushedCommits as seen from head rather than the branch
+// tip: a commit about to become the tip is counted before it does. The walk
+// stops at the remote tip; when the remote has moved past the branch (a
+// fetch brought another replica's push), the tip is not on the branch, and
+// the list is cut at the first commit the remote has as well.
+func (r *Repo) unpushedFrom(head plumbing.Hash) ([]*object.Commit, error) {
 	remoteTip := r.RemoteTip()
 	var out []*object.Commit
-	err := r.Walk(r.Head(), func(c *object.Commit) (bool, error) {
+	reached := false
+	err := r.Walk(head, func(c *object.Commit) (bool, error) {
 		if c.Hash == remoteTip {
+			reached = true
 			return false, nil
 		}
 		out = append(out, c)
 		return true, nil
 	})
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
+	if err != nil {
+		return nil, err
 	}
-	return out, err
+	if !reached && !remoteTip.IsZero() && len(out) > 0 {
+		theirs := map[plumbing.Hash]bool{}
+		if err := r.Walk(remoteTip, func(c *object.Commit) (bool, error) {
+			theirs[c.Hash] = true
+			return true, nil
+		}); err != nil {
+			return nil, err
+		}
+		for i, c := range out {
+			if theirs[c.Hash] {
+				out = out[:i]
+				break
+			}
+		}
+	}
+	slices.Reverse(out)
+	return out, nil
 }
 
 // replayWrites turns one commit's changes into writes against the current
 // tip: for every path it touched, the field-level merge of what it changed
 // onto the file as it now is.
 func (r *Repo) replayWrites(c *object.Commit) ([]FileWrite, error) {
+	changes, err := r.commitChanges(c)
+	if err != nil {
+		return nil, err
+	}
+	return r.mergeOntoHead(changes)
+}
+
+// fileChange is what one commit did to one path: the file before (Base) and
+// after (Ours), nil where it did not exist. It is everything a replay needs
+// from the commit, so a commit whose objects are gone can still be replayed
+// from it.
+type fileChange struct {
+	Path string `json:"path"`
+	Base []byte `json:"base"`
+	Ours []byte `json:"ours"`
+}
+
+// commitChanges lists the paths a commit changed against its first parent.
+func (r *Repo) commitChanges(c *object.Commit) ([]fileChange, error) {
 	var parentTree *object.Tree
 	if len(c.ParentHashes) > 0 {
-		pc, err := object.GetCommit(r.s, c.ParentHashes[0])
+		pc, err := object.GetCommit(r.st(), c.ParentHashes[0])
 		if err != nil {
 			return nil, err
 		}
@@ -155,16 +204,12 @@ func (r *Repo) replayWrites(c *object.Commit) ([]FileWrite, error) {
 	if err != nil {
 		return nil, err
 	}
-	changes, err := object.DiffTree(parentTree, ourTree)
+	diff, err := object.DiffTree(parentTree, ourTree)
 	if err != nil {
 		return nil, err
 	}
-	headTree, err := r.treeOf(r.Head())
-	if err != nil {
-		return nil, err
-	}
-	var writes []FileWrite
-	for _, ch := range changes {
+	changes := make([]fileChange, 0, len(diff))
+	for _, ch := range diff {
 		p := ch.To.Name
 		if p == "" {
 			p = ch.From.Name
@@ -177,12 +222,27 @@ func (r *Repo) replayWrites(c *object.Commit) ([]FileWrite, error) {
 		if err != nil {
 			return nil, err
 		}
-		theirs, err := blobOf(headTree, p)
+		changes = append(changes, fileChange{Path: p, Base: base, Ours: ours})
+	}
+	return changes, nil
+}
+
+// mergeOntoHead turns changes into writes against the current tip: for
+// every path, the field-level merge of what changed onto the file as it now
+// is (mergeFile).
+func (r *Repo) mergeOntoHead(changes []fileChange) ([]FileWrite, error) {
+	headTree, err := r.treeOf(r.Head())
+	if err != nil {
+		return nil, err
+	}
+	var writes []FileWrite
+	for _, ch := range changes {
+		theirs, err := blobOf(headTree, ch.Path)
 		if err != nil {
 			return nil, err
 		}
-		if merged, ok := mergeFile(p, base, ours, theirs); ok {
-			writes = append(writes, FileWrite{Path: p, Data: merged})
+		if merged, ok := mergeFile(ch.Path, ch.Base, ch.Ours, theirs); ok {
+			writes = append(writes, FileWrite{Path: ch.Path, Data: merged})
 		}
 	}
 	return writes, nil

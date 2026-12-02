@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/aenix-io/aeman/pkg/board"
 )
@@ -149,6 +150,11 @@ func WithScope(ctx context.Context, a Action) (context.Context, func() (plumbing
 					partAct.Trailers[k] = v
 				}
 			}
+			if landed, err := r.groupLandedSince(act.Group, act.RerunSince); err != nil {
+				return plumbing.ZeroHash, err
+			} else if landed {
+				continue
+			}
 			h, err := r.Commit(partAct, writes)
 			if err != nil {
 				return plumbing.ZeroHash, err
@@ -160,6 +166,32 @@ func WithScope(ctx context.Context, a Action) (context.Context, func() (plumbing
 		return last, nil
 	}
 	return context.WithValue(ctx, scopeKey{}, sc), flush
+}
+
+// groupLandedSince says the branch has a commit of group (Aeman-Group) from
+// since on (Action.RerunSince). Only a rerun asks: an empty group or a zero
+// since is never landed. The id is the match; since only bounds the walk,
+// and generously — a commit keeps its time to the second, and another
+// writer's commit on top may carry a clock that runs behind. The walk also
+// ends at the clone's shallow boundary; a restore deepens a fresh clone by
+// as much (RerunWindow), and a rerun only follows a restore that just ran.
+func (r *Repo) groupLandedSince(group string, since time.Time) (bool, error) {
+	if group == "" || since.IsZero() {
+		return false, nil
+	}
+	floor := since.Add(-RerunWindow)
+	landed := false
+	err := r.Walk(r.Head(), func(c *object.Commit) (bool, error) {
+		if c.Committer.When.Before(floor) {
+			return false, nil
+		}
+		if ParseTrailers(c.Message).Group == group {
+			landed = true
+			return false, nil
+		}
+		return true, nil
+	})
+	return landed, err
 }
 
 func scopeOf(ctx context.Context) *scope {

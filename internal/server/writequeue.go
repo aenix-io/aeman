@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/aenix-io/aeman/pkg/board"
+	"github.com/aenix-io/aeman/pkg/gitstore"
 )
 
 // The write-behind queue: a mutation is applied to the shared board cache
@@ -43,6 +45,14 @@ type pendingOp struct {
 	// action is the request the op belongs to (git backend): consecutive ops
 	// of one action drain under one scope and become one commit.
 	action actionRef
+	// group names the run of the group this op belongs to (Aeman-Group):
+	// set on a group's leader when it runs, and on every op of the group
+	// when it is put back; restores counts how often it was put back after
+	// the store was restored under it, and rerunSince is when it first ran
+	// (retryAfterRestore).
+	group      string
+	restores   int
+	rerunSince time.Time
 	// actor is the login behind the op — part of the coalescing key, so two
 	// people on one slider are two commits, and the commit's author.
 	actor string
@@ -101,6 +111,11 @@ func (b *storeBackend) enqueueLocked(ctx context.Context, e *boardEntry, op pend
 		barrier := -1
 		for i := range e.pending {
 			if op.itemID != "" && e.pending[i].itemID == op.itemID && e.pending[i].kind != op.kind {
+				barrier = i
+			}
+			// An op put back for a rerun keeps its place and its group: a
+			// newer write merged into it would run as a different group.
+			if !e.pending[i].rerunSince.IsZero() {
 				barrier = i
 			}
 		}
@@ -236,6 +251,21 @@ func (b *storeBackend) releaseAction(id string) {
 	}
 }
 
+// waitOrStop waits out a drain's pause and says whether to go on. A worker
+// that stops on its context clears draining, or no later write starts
+// another.
+func waitOrStop(ctx context.Context, e *boardEntry, wait time.Duration) bool {
+	select {
+	case <-time.After(wait):
+		return true
+	case <-ctx.Done():
+		e.mu.Lock()
+		e.draining = false
+		e.mu.Unlock()
+		return false
+	}
+}
+
 // drain pushes queued writes upstream one at a time (FIFO keeps dependent
 // changes to one card in order). A write that fails is dropped: every client
 // is told, and the board is reloaded so the cache — with the remaining queue
@@ -256,18 +286,28 @@ func (b *storeBackend) drain(ctx context.Context, e *boardEntry) {
 			// A coalescable write is still collecting values; every op
 			// behind it waits too, which is what keeps the card's order.
 			e.mu.Unlock()
-			select {
-			case <-time.After(wait):
-			case <-ctx.Done():
+			if !waitOrStop(ctx, e, wait) {
 				return
 			}
 			continue
 		}
 		e.pending = e.pending[1:]
+		if op.group == "" {
+			op.group = gitstore.NewID(time.Now())
+		}
 		e.inflight = &op
 		e.mu.Unlock()
 
+		gen, started := b.restoreGen(), time.Now()
 		taken, err := b.execGroup(ctx, e, op)
+		if err != nil {
+			if again, wait := b.retryAfterRestore(ctx, e, taken, gen, started); again {
+				if !waitOrStop(ctx, e, wait) {
+					return
+				}
+				continue
+			}
+		}
 
 		e.mu.Lock()
 		e.inflight = nil
@@ -275,6 +315,12 @@ func (b *storeBackend) drain(ctx context.Context, e *boardEntry) {
 		boardID := e.board.Board
 		if err != nil {
 			e.syncError(fmt.Sprintf("%s failed: %v", op.desc, err))
+			if errors.Is(err, gitstore.ErrJournalWrite) || errors.Is(err, gitstore.ErrJournalFull) {
+				// The clients' error frame is all the queue says otherwise,
+				// and this one is the operator's to fix: the state directory.
+				b.store.logger().Warn("a write was refused: the journal of writes not pushed yet could not take it",
+					"board", storeKey(e.board.Board), "write", op.desc, "err", err)
+			}
 			e.loaded = false
 			// The failed writes' cards must NOT keep outweighing the reload:
 			// the backend refused them, so its truth wins for every card the
@@ -296,6 +342,73 @@ func (b *storeBackend) drain(ctx context.Context, e *boardEntry) {
 			_, _ = b.LoadBoard(ctx, boardID)
 		}
 	}
+}
+
+// retryAfterRestore puts a failed group back at the head of the queue when
+// the store went away under it and a restore brought it back (G90): one
+// that happened while the group ran (gen moved), or the one storeLost runs
+// now. Running it again is the write the caller was told was kept; rolling
+// it back would be the lie. A group over several domains may have taken its
+// share in one of them before the loss — kept there, or brought back by the
+// journal — so the rerun carries the group's id and when it started
+// (Group, RerunSince), and a domain whose history already has that group
+// takes no second commit, which would repeat a delta like an appended note. A group that
+// keeps meeting a lost store is given up after restoreRetries.
+func (b *storeBackend) retryAfterRestore(ctx context.Context, e *boardEntry, taken []pendingOp, gen int64, started time.Time) (bool, time.Duration) {
+	if b.git == nil || taken[0].restores >= restoreRetries {
+		return false, 0
+	}
+	lost := b.git.storeLost()
+	switch {
+	case lost != nil && b.git.latched() == nil:
+		// A restore waiting for the remote: the group keeps its place and
+		// waits with it, since rolling back a write the caller was told was
+		// kept loses it. Only the directory another process took gives up.
+		b.putBack(e, taken, started, false)
+		return true, restoreWaitPoll
+	case lost != nil, b.restoreGen() == gen:
+		return false, 0
+	}
+	b.putBack(e, taken, started, true)
+	// The restore re-read the board while the group was off the queue;
+	// reading it again puts the group's values back on top.
+	if rerr := b.reloadFromTip(ctx, e); rerr != nil {
+		b.git.log.Warn("re-read the board after a restore", "err", rerr)
+	}
+	return true, 0
+}
+
+// putBack returns a group to the head of its queue under its own id, for a
+// rerun that takes exactly it (execGroup); restored counts one more restore
+// the group met.
+func (b *storeBackend) putBack(e *boardEntry, taken []pendingOp, started time.Time, restored bool) {
+	for i := range taken {
+		if restored {
+			taken[i].restores++
+		}
+		taken[i].group = taken[0].group
+		if taken[i].rerunSince.IsZero() {
+			taken[i].rerunSince = started
+		}
+	}
+	e.mu.Lock()
+	e.inflight = nil
+	e.pending = append(taken, e.pending...)
+	e.queueChanged()
+	e.mu.Unlock()
+}
+
+// restoreWaitPoll is how often a group waiting on a restore asks again; the
+// restore itself paces its attempts (restoreRetryMin up to restoreRetryMax).
+const restoreWaitPoll = time.Second
+
+const restoreRetries = 3
+
+func (b *storeBackend) restoreGen() int64 {
+	if b.git == nil {
+		return 0
+	}
+	return b.git.restoreGen()
 }
 
 // unsynced counts the writes GitHub has not confirmed yet, the in-flight one
@@ -384,14 +497,17 @@ func (b *storeBackend) mutateCardOp(ctx context.Context, bd board.Board, itemID,
 func (s *boardStore) waitDrained(ctx context.Context) int {
 	for {
 		s.mu.Lock()
-		pending := 0
+		pending, working := 0, false
 		for _, e := range s.entries {
 			e.mu.Lock()
 			pending += e.unsynced()
+			// A worker still running past an empty queue is re-reading the
+			// board after a failed write; drained means it has finished.
+			working = working || e.draining
 			e.mu.Unlock()
 		}
 		s.mu.Unlock()
-		if pending == 0 {
+		if pending == 0 && !working {
 			return 0
 		}
 		select {

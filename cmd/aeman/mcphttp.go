@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/aenix-io/aeman/internal/server"
 )
 
 // The headless MCP daemon. One process holds the board's clone and the MCP
@@ -95,12 +97,16 @@ type daemonHealth struct {
 	Status             string `json:"status"`
 	UnpushedAgeSeconds int    `json:"unpushedAgeSeconds"`
 	StoreLost          string `json:"storeLost,omitempty"`
+	// RestartRequired: the data directory is another process's now (G91),
+	// which only a restart cures; a directory being restored (G90) is not.
+	RestartRequired bool `json:"restartRequired,omitempty"`
 }
 
 // daemonReport turns the store's unpushed age into that answer. The commits
 // are safe on disk either way; past the threshold they are not reaching
-// anyone, which is what degraded says. A lost data directory (G90) is
-// degraded whatever the age: nothing syncs until a restart.
+// anyone, which is what degraded says. A lost data directory is degraded
+// whatever the age: it is being restored (G90), or another process took it
+// and only a restart helps (G91).
 func daemonReport(unpushed, warn time.Duration, lost error) daemonHealth {
 	h := daemonHealth{Status: "ok", UnpushedAgeSeconds: int(unpushed.Seconds())}
 	if warn > 0 && unpushed > warn {
@@ -109,6 +115,7 @@ func daemonReport(unpushed, warn time.Duration, lost error) daemonHealth {
 	if lost != nil {
 		h.Status = "degraded"
 		h.StoreLost = lost.Error()
+		h.RestartRequired = errors.Is(lost, server.ErrStoreTaken)
 	}
 	return h
 }
@@ -170,8 +177,10 @@ func mcpHTTPHandler(srv any, health func() daemonHealth) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		h := health()
 		w.Header().Set("Content-Type", "application/json")
-		// A lost store alone is 503, as for /api/healthz: a restart cures it.
-		if h.StoreLost != "" {
+		// A directory another process took alone is 503, as for
+		// /api/healthz: a restart cures it, and a restore under way it would
+		// only start over.
+		if h.RestartRequired {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 		_ = json.NewEncoder(w).Encode(h)
