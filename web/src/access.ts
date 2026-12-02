@@ -76,6 +76,27 @@ export function cardResources(c: Card, cards: Held): Resource[] {
   return out;
 }
 
+/** teamsMay is the teams of a list on which the visitor holds a verb on a
+ *  resource — what an add box may offer. */
+export function teamsMay(review: Review | null, teams: readonly string[], resource: Resource, verb: Verb): string[] {
+  return teams.filter((t) => mayTeam(review, t, resource, verb));
+}
+
+/** mayEditAll reports every card editable — a drag or a gesture moving a
+ *  group moves all of them or none. */
+export function mayEditAll(review: Review | null, cs: readonly Card[], cards: Held): boolean {
+  return cs.every((c) => mayCard(review, c, "edit", cards));
+}
+
+/** mayTake answers the Backlog's Take: the card is edited where it stands,
+ *  and it lands in work on its team's Team view, which must be editable too. */
+export function mayTake(review: Review | null, c: Card, cards: Held): boolean {
+  return mayCard(review, c, "edit", cards) && mayTeam(review, effectiveTeamOf(c, cards), "team", "edit");
+}
+
+/** NOT_YOURS is the reason a refused control gives. */
+export const NOT_YOURS = "Your role on this team does not let you change this";
+
 /** mayCard answers a verb on a card: any of its resources granting the verb
  *  in the team it counts under. */
 export function mayCard(review: Review | null, c: Card, verb: Verb, cards: Held): boolean {

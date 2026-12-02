@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { cardResources, mayCard, mayTeam, OPEN_REVIEW, type Review } from "./access";
+import { cardResources, mayCard, mayEditAll, mayTake, mayTeam, OPEN_REVIEW, teamsMay, type Review } from "./access";
 import type { Card } from "./providers/types";
 
 // The access decision's case table, shared with pkg/board
@@ -66,6 +66,35 @@ describe("what a card is, for access", () => {
   it("falls back to the server's lineage when an ancestor is not on the board", () => {
     const orphan = { itemId: "O", title: "o", parent: "GONE", assignees: [], lineage: [{ uid: "GONE", type: "epic", title: "g" }] } as Card;
     expect(cardResources(orphan, [orphan])).toEqual(["team", "strategy"]);
+  });
+});
+
+describe("what the boards offer", () => {
+  const review: Review = {
+    enabled: true,
+    admin: false,
+    teams: [
+      { team: "a", verbs: { team: ["view"], backlog: ["view", "edit"], strategy: ["view"] } },
+      { team: "b", verbs: { team: ["view", "edit"], backlog: ["view", "edit"], strategy: ["view", "edit"] } },
+    ],
+  };
+  const cards = [
+    { itemId: "PA", title: "parked in a", team: "a", parked: true, assignees: [] },
+    { itemId: "PB", title: "parked in b", team: "b", parked: true, assignees: [] },
+    { itemId: "E", title: "epic of a", type: "epic", team: "a", assignees: [] },
+  ] as unknown as Card[];
+  const [pa, pb, epic] = cards;
+  it("an add box offers only the teams whose board the visitor may edit", () => {
+    expect(teamsMay(review, ["a", "b", "c"], "backlog", "edit")).toEqual(["a", "b"]);
+    expect(teamsMay(review, ["a", "b", "c"], "team", "edit")).toEqual(["b"]);
+  });
+  it("Take needs the backlog card AND the team's Team view", () => {
+    expect(mayTake(review, pa, cards)).toBe(false);
+    expect(mayTake(review, pb, cards)).toBe(true);
+  });
+  it("a group moves whole or not at all", () => {
+    expect(mayEditAll(review, [pa, pb], cards)).toBe(true);
+    expect(mayEditAll(review, [pa, epic], cards)).toBe(false);
   });
 });
 
