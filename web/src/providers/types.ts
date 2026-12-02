@@ -3,6 +3,7 @@
 // Kubernetes-style resources onto it at the client boundary (api/resources.ts),
 // so components never see wire shapes or semantic zone names.
 
+import type { AccessPolicyResource, AccessPolicySpec, AccessReviewResource } from "../api/resources";
 import type { DomainInfo } from "../domains";
 import type { CardLink } from "../links";
 import type { Member } from "../users";
@@ -456,6 +457,13 @@ export interface Provider {
    *  the API and the MCP; no board reads it until a backlog shows load
    *  again (docs/design/backlog.md). The caller reloads. */
   setTeamCapacity(team: string, points: number): Promise<void>;
+  /** What the visitor may do on this board (docs/design/access.md): the
+   *  server's answer, which the boards ask rather than decide. */
+  getAccessReview(): Promise<AccessReviewResource>;
+  /** The board's whole access policy — the admins' (403 otherwise). */
+  getAccess(): Promise<AccessPolicyResource>;
+  /** Replace the whole policy; every open board re-lists under it. */
+  setAccess(spec: AccessPolicySpec): Promise<AccessPolicyResource>;
   /** Whose is this: a team and a person on it, a team alone (person = ""),
    *  or nobody (both ""). A person takes an UNPLANNED card into work the way
    *  the Me board would — today, the unplanned band, the team's sprint, out

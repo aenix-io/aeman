@@ -6074,3 +6074,53 @@ button.card-age {
   padding: 2px 10px;
   font-size: 12px;
 }
+
+/* The access dialog (components/AccessModal.tsx). */
+.access-modal {
+  width: min(560px, 94vw);
+}
+.access-heading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 14px 0 6px;
+}
+.access-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin: 4px 0;
+}
+.access-logins {
+  min-height: 72px;
+}
+.access-team {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.access-team-name,
+.access-login {
+  flex: 1;
+  font-size: 13px;
+}
+.access-member {
+  padding-left: 22px;
+}
+.access-roles {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+.access-roles th {
+  font-weight: 500;
+  color: var(--muted);
+  text-align: left;
+}
+.access-roles td {
+  padding: 2px 4px 2px 0;
+}
+.access-note {
+  font-size: 13px;
+  color: var(--muted);
+}

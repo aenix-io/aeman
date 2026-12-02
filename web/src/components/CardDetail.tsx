@@ -12,6 +12,8 @@ import type {
   ZoneKey,
 } from "../providers/types";
 import { keepPlaced } from "../backlog";
+import { mayCard } from "../access";
+import { useAccess } from "../accessContext";
 import { ZONES, ZONE_ORDER } from "../zones";
 import { SIZES, SIZE_ORDER } from "../size";
 import { STAGES, barColor, clampProgress, clampsProgress } from "../stages";
@@ -147,6 +149,10 @@ export function CardDetail({
   // A record: what the card was on a day its team has moved past. Nothing
   // here is editable, and the pane says so rather than pretending.
   const isRecord = !!card.asOf;
+  // A card the board's access policy does not let the visitor edit reads
+  // the same way: the server would refuse every change (access.ts).
+  const access = useAccess();
+  const readOnly = isRecord || !mayCard(access, card, "edit", board.cards);
   const temp = card.itemId.startsWith("tmp-");
   const [title, setTitle] = useState(card.title);
   const planning = isPlanning(card);
@@ -273,7 +279,7 @@ export function CardDetail({
 
   // The parent as the pane shows it: the last crumb of the lineage.
   const parentCrumb = card.lineage?.[card.lineage.length - 1];
-  const offersParent = !isRecord && allowedParentKinds(kind).length > 0 && !subtask;
+  const offersParent = !readOnly && allowedParentKinds(kind).length > 0 && !subtask;
 
   // Going to another card from here — a crumb, the task a subtask rides, a
   // row under a planning card — opens it in this drawer; the caller keeps
@@ -511,7 +517,7 @@ export function CardDetail({
   // A planning card's dates are its bar on the Strategy board; a task's are its
   // placement on the day boards
   // and are moved there, so here they only read.
-  const editsDates = !isRecord && !task;
+  const editsDates = !readOnly && !task;
   const setDates = (start: string, end: string) => {
     if (start === (card.startDate ?? "") && end === (card.day ?? "")) {
       return;
@@ -993,7 +999,7 @@ export function CardDetail({
           )}
           <div className="drawer-title-row">
             <KindIcon kind={kind} size={18} className="drawer-kind" label />
-            {editingTitle && !isRecord ? (
+            {editingTitle && !readOnly ? (
               <input
                 type="text"
                 className="modal-title-input drawer-title-input"
@@ -1012,18 +1018,18 @@ export function CardDetail({
               />
             ) : (
               <h2
-                className={isRecord ? "drawer-title" : "drawer-title modal-title-click"}
+                className={readOnly ? "drawer-title" : "drawer-title modal-title-click"}
                 onClick={() => {
-                  if (isRecord) {
+                  if (readOnly) {
                     return;
                   }
                   setTitle(card.title);
                   setEditingTitle(true);
                 }}
-                title={isRecord ? undefined : "Click to rename"}
+                title={readOnly ? undefined : "Click to rename"}
               >
                 {card.title}
-                {!isRecord && (
+                {!readOnly && (
                   <span className="modal-title-edit" aria-hidden="true">
                     ✎
                   </span>
@@ -1081,7 +1087,7 @@ export function CardDetail({
                     draft={description}
                     value={card.description ?? ""}
                     pending={!bodyLoaded && !temp}
-                    readOnly={isRecord}
+                    readOnly={readOnly}
                     placeholder={
                       bodyLoaded || temp
                         ? "Add a description…"
@@ -1105,13 +1111,13 @@ export function CardDetail({
                       if (cancelling.current) {
                         return;
                       }
-                      if (dirty && (bodyLoaded || temp) && !isRecord) {
+                      if (dirty && (bodyLoaded || temp) && !readOnly) {
                         saveDescription();
                       }
                     }}
                   />
                 </div>
-                {!isRecord && (
+                {!readOnly && (
                   <div className="drawer-desc-actions">
                     {dirty && (
                       <button
@@ -1151,7 +1157,7 @@ export function CardDetail({
                     card={card}
                     known={known}
                     options={around}
-                    readOnly={isRecord || temp}
+                    readOnly={readOnly || temp}
                     onWantOptions={wantDependencyOptions}
                     onAdd={(t) => setDependsOn(withDependency(card.dependsOn, t.itemId))}
                     onRemove={(uid) => setDependsOn(withoutDependency(card.dependsOn, uid))}
@@ -1182,7 +1188,7 @@ export function CardDetail({
                           <span className="drawer-child-title">{c.title}</span>
                           <span className={`strategy-status strategy-status-${statusOf(c)}`}>{STATUS_LABEL[statusOf(c)]}</span>
                         </button>
-                        {!isRecord && (
+                        {!readOnly && (
                           <button
                             type="button"
                             className="drawer-child-x"
@@ -1201,7 +1207,7 @@ export function CardDetail({
                         <span className="drawer-hint">adding…</span>
                       </div>
                     ))}
-                    {!isRecord &&
+                    {!readOnly &&
                       !temp &&
                       (addingSub ? (
                         <form
@@ -1261,7 +1267,7 @@ export function CardDetail({
                       pending={pendingAdds}
                       avatars={avatars}
                       names={names}
-                      readOnly={isRecord || temp}
+                      readOnly={readOnly || temp}
                     />
                   </section>
                 )}
@@ -1340,7 +1346,7 @@ export function CardDetail({
                       type="button"
                       className={`segment${repeatOf(card) === r ? " segment-active" : ""}`}
                       aria-pressed={repeatOf(card) === r}
-                      disabled={isRecord}
+                      disabled={readOnly}
                       onClick={() => setRepeat(r)}
                     >
                       {r === "no" ? "No" : recurrenceLabel(r)}
@@ -1360,7 +1366,7 @@ export function CardDetail({
                     value={progressValue}
                     locked={clampsProgress(card.stage)}
                     fill={barColor(doneish ? "done" : card.stage)}
-                    readOnly={isRecord}
+                    readOnly={readOnly}
                     onCommit={setProgress}
                   />
                   <span className="drawer-progress-pct">{progressValue}%</span>
@@ -1383,15 +1389,15 @@ export function CardDetail({
                     cards={board.cards}
                     avatars={avatars}
                     names={names}
-                    disabled={isRecord || temp}
+                    disabled={readOnly || temp}
                     onPick={setOwner}
                     className="drawer-owner-picker"
                   >
                     <DrawerOwnerFace owner={owner} inherited={inheritedTeam} avatars={avatars} names={names} />
-                    {!isRecord && !temp && <span className="add-card-team-caret">▾</span>}
+                    {!readOnly && !temp && <span className="add-card-team-caret">▾</span>}
                   </OwnerPicker>
                   )}
-                  {!subtask && !card.reviewOf && !isRecord && !temp && (owner.team || owner.person) && (
+                  {!subtask && !card.reviewOf && !readOnly && !temp && (owner.team || owner.person) && (
                     <OwnerClear onClear={() => setOwner({ team: "", person: "" })} />
                   )}
                 </span>,
@@ -1407,7 +1413,7 @@ export function CardDetail({
                   <button
                     type="button"
                     className={`drawer-pick${reviewer ? "" : " drawer-pick-empty"}`}
-                    disabled={isRecord || temp}
+                    disabled={readOnly || temp}
                     aria-haspopup="listbox"
                     aria-expanded={reviewerOpen}
                     title="Who reviews it"
@@ -1415,7 +1421,7 @@ export function CardDetail({
                   >
                     {reviewer && <Avatar login={reviewer} avatars={avatars} names={names} className="avatar-img strategy-owner-avatar" />}
                     <span className="drawer-pick-text">{reviewer ? displayName(reviewer, names) : "Nobody yet"}</span>
-                    {!isRecord && !temp && <span className="add-card-team-caret">▾</span>}
+                    {!readOnly && !temp && <span className="add-card-team-caret">▾</span>}
                   </button>
                   <Dropdown open={reviewerOpen} anchorRef={reviewerRef} align="start" onClose={() => setReviewerOpen(false)} className="add-card-team-menu drawer-pick-menu">
                     {reviewers.map((p) => (
@@ -1444,13 +1450,13 @@ export function CardDetail({
                   <button
                     type="button"
                     className="drawer-pick modal-zone-btn"
-                    disabled={isRecord}
+                    disabled={readOnly}
                     onClick={() => setZoneOpen((o) => !o)}
                     title="What kind of work this is"
                   >
                     {card.zone && <span className="team-dot" style={{ background: ZONES[card.zone].accent }} />}
                     <span className="drawer-pick-text">{card.zone ? ZONES[card.zone].spine.toLowerCase() : "none"}</span>
-                    {!isRecord && <span className="add-card-team-caret">▾</span>}
+                    {!readOnly && <span className="add-card-team-caret">▾</span>}
                   </button>
                   <Dropdown open={zoneOpen} anchorRef={zoneRef} align="start" onClose={() => setZoneOpen(false)} className="add-card-team-menu">
                     {ZONE_ORDER.map((z) => (
@@ -1471,7 +1477,7 @@ export function CardDetail({
                       key={s}
                       type="button"
                       className={`modal-size-chip${card.size === s ? " modal-size-chip-on" : ""}`}
-                      disabled={isRecord}
+                      disabled={readOnly}
                       aria-pressed={card.size === s}
                       title={`${s} — ${SIZES[s].hint} (${SIZES[s].points} pt)`}
                       onClick={() => setSize(s)}
@@ -1496,15 +1502,15 @@ export function CardDetail({
                   cards={board.cards}
                   avatars={avatars}
                   names={names}
-                  disabled={isRecord || temp}
+                  disabled={readOnly || temp}
                   onPick={setPlanOwner}
                   className="drawer-owner-picker"
                   title="Who carries it out (a team) and who answers for it (its owner)"
                 >
                   <DrawerOwnerFace owner={planOwner} inherited={inheritedTeam} avatars={avatars} names={names} />
-                  {!isRecord && !temp && <span className="add-card-team-caret">▾</span>}
+                  {!readOnly && !temp && <span className="add-card-team-caret">▾</span>}
                 </OwnerPicker>
-                {!isRecord && !temp && (planOwner.team || planOwner.person) && (
+                {!readOnly && !temp && (planOwner.team || planOwner.person) && (
                   <OwnerClear onClear={() => setPlanOwner({ team: "", person: "" })} />
                 )}
                 </span>,
@@ -1561,7 +1567,7 @@ export function CardDetail({
                   current={parentCrumb}
                   options={around}
                   self={card.itemId}
-                  disabled={isRecord || temp}
+                  disabled={readOnly || temp}
                   onOpen={() => setWantsOptions(true)}
                   onPick={setParent}
                 />,
@@ -1573,7 +1579,7 @@ export function CardDetail({
                 <CustomerField
                   chips={customerChips(card, known)}
                   roster={board.customers ?? []}
-                  disabled={isRecord || temp}
+                  disabled={readOnly || temp}
                   onAdd={(id) => setCustomers([...(card.customers ?? []), id])}
                   onRemove={(id) => setCustomers((card.customers ?? []).filter((x) => x !== id))}
                   onCreate={createCustomer}
@@ -1581,7 +1587,7 @@ export function CardDetail({
               )}
             {card.domain && board.domains && board.domains.length > 1 && row("Stored in", card.domain)}
 
-            {!isRecord && !temp && (
+            {!readOnly && !temp && (
               <div className="drawer-actions">
                 {!planning && (
                   <button type="button" className="drawer-action" onClick={() => setDone(!complete)}>

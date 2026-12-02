@@ -67,6 +67,8 @@ import { useKeptCreated } from "../keptcreated";
 import { NotesPanel, type DayEvent, type DayNote } from "./NotesPanel";
 import { ConnectDialog } from "./ConnectDialog";
 import { RemoveChoiceDialog } from "./RemoveChoiceDialog";
+import { mayCard } from "../access";
+import { useAccess } from "../accessContext";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
 import { counterpartOf } from "../counterpart";
 import { ParentGroupHead, type GroupAssign } from "./ParentGroupHead";
@@ -266,6 +268,7 @@ export function MeBoard({
   // read as a record at all, not only where a record card happens to sit.
   const holdsRecords = !!asOf;
   const teamCards = board.cards;
+  const access = useAccess();
   // Other people with cards — offered in the "View as" impersonate picker.
   const others = useMemo(
     () =>
@@ -2234,7 +2237,9 @@ export function MeBoard({
               // A card of a team that has moved past this day is a record
               // and does not move; the rest of the board is live work (the
               // provider draws the same line — see frozenProvider).
-              isRecord={(c) => !!c.asOf}
+              // So does a card the board's access policy does not let the
+              // visitor edit (access.ts).
+              isRecord={(c) => !!c.asOf || !mayCard(access, c, "edit", board.cards)}
               onDrop={groupByParent ? handleGroupedDrop : handleDrop}
               onGroupDrop={groupByParent ? handleGroupedJoin : handleGroup}
               onHoverCard={setGroupHover}

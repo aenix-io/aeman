@@ -16,6 +16,9 @@ import { presenceAfter, type PresenceMap } from "./presence";
 import { STRATEGY_FILTERS_KEY, sprintTeamOf, storeStrategyFilters, storedStrategyFilters, type StrategyFilters } from "./ownership";
 import { TeamsModal } from "./components/TeamsModal";
 import { CustomersModal } from "./components/CustomersModal";
+import { AccessModal } from "./components/AccessModal";
+import type { Review } from "./access";
+import { AccessContext } from "./accessContext";
 import {
   boardMetadata,
   membersFrom,
@@ -153,6 +156,10 @@ export function App() {
   // Team and Customer filters on any board that offers them.
   const [managingTeams, setManagingTeams] = useState(false);
   const [managingCustomers, setManagingCustomers] = useState(false);
+  // What the visitor may do (GET /access/review, docs/design/access.md) and
+  // the access dialog, offered to whoever may manage the policy.
+  const [review, setReview] = useState<Review | null>(null);
+  const [managingAccess, setManagingAccess] = useState(false);
   // Appearance (theme mode + colour palette). Applied to <html> so the CSS
   // theme/palette overrides repaint the app; persisted in localStorage like the
   // app's other UI prefs. useLayoutEffect (not useEffect) so the attributes land
@@ -1057,6 +1064,12 @@ export function App() {
         provider.loadBoard(boardQueryRef.current),
         Promise.all(activeQueriesRef.current.map((q) => provider.listCards(q))),
       ]);
+      // Asked again with every full load: a change of the policy ends the
+      // watch, and the re-list that follows lands here.
+      provider
+        .getAccessReview()
+        .then((rv) => setReview(rv.status))
+        .catch(() => setReview(null));
       setAsOf(listingMoment(lists));
       loadedBoardKey.current = queryString(boardQueryRef.current);
       // An EMPTY board query is the live board: remember its pointers, since
@@ -1593,6 +1606,7 @@ export function App() {
   }
 
   return (
+    <AccessContext.Provider value={review}>
     <div className="app">
       <header className="app-header">
         <div className="brand">
@@ -1614,6 +1628,16 @@ export function App() {
             >
               Search
               <kbd>{/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K"}</kbd>
+            </button>
+          )}
+          {board && review?.manage && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setManagingAccess(true)}
+              title="Who may sign in, the admins, and what each team's members may do"
+            >
+              Access
             </button>
           )}
           <AppearanceMenu
@@ -1965,6 +1989,15 @@ export function App() {
         />
       )}
 
+      {board && managingAccess && (
+        <AccessModal
+          provider={provider}
+          me={config?.login ?? null}
+          onSaved={() => void doLoad()}
+          onClose={() => setManagingAccess(false)}
+        />
+      )}
+
       {board && managingCustomers && (
         <CustomersModal
           customers={board.customers ?? []}
@@ -2003,5 +2036,6 @@ export function App() {
       )}
 
     </div>
+    </AccessContext.Provider>
   );
 }
