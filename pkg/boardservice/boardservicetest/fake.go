@@ -241,6 +241,8 @@ func (f *Backend) LoadBoard(_ context.Context, _ string) (board.Board, error) {
 	}
 	b.Board = f.board.Board
 	b.Customers = append([]board.Customer(nil), f.board.Customers...)
+	// The access policy SetAccess wrote (or SetPolicy seeded).
+	b.Access = f.board.Access
 	// The roster's people ride along: a capacity SetPersonCapacity wrote
 	// must be what the next LoadBoard reads, or the service re-writes it.
 	if len(f.board.People) > 0 {
@@ -818,5 +820,31 @@ func (f *Backend) DeleteCustomer(_ context.Context, _ board.Board, id string) er
 		}
 		f.board.Cards[i].Customers = ids
 	}
+	return nil
+}
+
+// SetPolicy seeds the board's access policy (nil: none).
+func (f *Backend) SetPolicy(p *board.Policy) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.board.Access = p
+}
+
+// SetAccess records the policy written, with each team entry's id
+// (boardservice.AccessBackend).
+func (f *Backend) SetAccess(_ context.Context, _ board.Board, p *board.Policy) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if p == nil {
+		f.rec("SetAccess off")
+	} else {
+		teams := make([]string, 0, len(p.Teams))
+		for name, ta := range p.Teams {
+			teams = append(teams, name+"="+ta.ID)
+		}
+		sort.Strings(teams)
+		f.rec("SetAccess %s", strings.Join(teams, ","))
+	}
+	f.board.Access = p
 	return nil
 }
