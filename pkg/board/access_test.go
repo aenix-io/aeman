@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// A1–A12 — access control (docs/design/access.md, ADR 0005). A board with
+// AC1–AC12 — access control (docs/design/access.md, ADR 0005). A board with
 // no policy is open: everyone the forge lets read sees everything and edits
 // what the forge lets them write. A board with a policy denies by default:
 // an admin may do everything, a team's members what their role's rules
@@ -42,7 +42,7 @@ func card(t *testing.T, b Board, id string) Card {
 	return c
 }
 
-// A1 — what a card IS, for access: a planning card is Strategy; a task is
+// AC1 — what a card IS, for access: a planning card is Strategy; a task is
 // Team while in work and Backlog while parked; a task under a planning card
 // is Strategy as well, at any depth, and so is the review of such a task.
 func TestCardResources(t *testing.T) {
@@ -63,7 +63,7 @@ func TestCardResources(t *testing.T) {
 	}
 }
 
-// A2 — no policy is today's board: every verb on every card, every login,
+// AC2 — no policy is today's board: every verb on every card, every login,
 // every team visible, everybody may sign in.
 func TestNoPolicyIsOpen(t *testing.T) {
 	var p *Policy
@@ -98,7 +98,7 @@ func portalPolicy() *Policy {
 	}
 }
 
-// A3 — deny by default, rules add: the decision for each kind of visitor on
+// AC3 — deny by default, rules add: the decision for each kind of visitor on
 // each kind of card. A public team is viewable by everyone signed in and
 // editable by nobody but its editors; a private team is not there at all
 // for a non-member; a role naming nothing the board defines grants nothing;
@@ -146,7 +146,7 @@ func TestPolicyDecisions(t *testing.T) {
 	}
 }
 
-// A4 — a team's roster entry (its sprint-state card) is seen by whoever may
+// AC4 — a team's roster entry (its sprint-state card) is seen by whoever may
 // view something of the team, and edited — renamed, reordered, removed —
 // by an admin only. Its sprint pointer is moved by the team's editors
 // through the sprint door, not through the entry.
@@ -169,7 +169,7 @@ func TestRosterEntriesAreTheAdmins(t *testing.T) {
 	}
 }
 
-// A5 — who may sign in: nobody listed means everyone the forge lets in; a
+// AC5 — who may sign in: nobody listed means everyone the forge lets in; a
 // list (even an empty one) means its logins, the admins and every team's
 // members — a binding is a grant nobody would make to someone shut out.
 func TestMaySignIn(t *testing.T) {
@@ -193,7 +193,7 @@ func TestMaySignIn(t *testing.T) {
 	}
 }
 
-// A6 — a team's visibility for a visitor: some view on any resource.
+// AC6 — a team's visibility for a visitor: some view on any resource.
 func TestTeamVisible(t *testing.T) {
 	p := portalPolicy()
 	if !p.TeamVisible("stranger", "portal") || p.TeamVisible("stranger", "ops") || !p.TeamVisible("op", "ops") || !p.TeamVisible("root", "ops") {
@@ -205,7 +205,7 @@ func TestTeamVisible(t *testing.T) {
 	}
 }
 
-// A7 — the rules are validated on the way in: a visibility, a resource or
+// AC7 — the rules are validated on the way in: a visibility, a resource or
 // a verb the model does not have, a role redefining a built-in, a binding to
 // an undefined role, an empty or duplicated login.
 func TestPolicyValidate(t *testing.T) {
@@ -242,7 +242,7 @@ func TestPolicyValidate(t *testing.T) {
 	}
 }
 
-// A8 — "*" names every resource or every verb, as in a Kubernetes rule.
+// AC8 — "*" names every resource or every verb, as in a Kubernetes rule.
 func TestWildcardRules(t *testing.T) {
 	p := &Policy{
 		Roles: []Role{{Name: "all", Rules: []Rule{{Resources: []Resource{ResourceAll}, Verbs: []Verb{VerbAll}}}}},
@@ -258,7 +258,7 @@ func TestWildcardRules(t *testing.T) {
 	}
 }
 
-// A9 — the projection: a visitor's board holds the cards they may view and
+// AC9 — the projection: a visitor's board holds the cards they may view and
 // the teams they may see; with no policy it is exactly Visible's.
 func TestVisibleToNarrowsByPolicy(t *testing.T) {
 	all := func(string) bool { return true }
@@ -285,7 +285,7 @@ func TestVisibleToNarrowsByPolicy(t *testing.T) {
 	}
 }
 
-// A10 — the case table the frontend mirror runs too (web/src/access.ts):
+// AC10 — the case table the frontend mirror runs too (web/src/access.ts):
 // what a review's grants allow on a card, decided from the card's place.
 func TestAccessCaseTable(t *testing.T) {
 	data, err := os.ReadFile("testdata/access_cases.json")
@@ -333,7 +333,7 @@ func TestAccessCaseTable(t *testing.T) {
 	}
 }
 
-// A12 — a team's entry follows a rename (the cache renames in place; the
+// AC12 — a team's entry follows a rename (the cache renames in place; the
 // file is stored by id and needs nothing), and the original policy, shared
 // by projections already handed out, is left as it was.
 func TestRenameTeamKeepsTheEntry(t *testing.T) {

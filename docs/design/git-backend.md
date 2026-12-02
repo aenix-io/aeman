@@ -200,6 +200,13 @@ customers/<id>.yaml                primary domain only, one customer of the
                                    name it by id (`customers: [<id>, …]`),
                                    and a delete takes the id off every card
                                    in the same commit (`ownership.md`)
+access/policy.yaml                 primary domain only: the board's access
+                                   policy — sign-in allowlist, admins, the
+                                   board's roles; its PRESENCE turns the
+                                   policy on (`access.md`)
+access/teams/<team-id>.yaml        primary domain only, one team's access
+                                   entry by the team's roster id (`_` is the
+                                   no-team group): visibility and members
 cards/<a>/<b>/<id>.md              one card: front-matter + body
 ```
 
@@ -854,6 +861,51 @@ visitor's readable-domain set, every frame carries the card's domain,
 and a closed-domain change never reaches a socket that cannot read it.
 The snapshot rule (an unreadable domain is absent, not empty) and the
 stream rule are one rule.
+
+Inside these rights the board's **access policy** narrows further
+([access.md](access.md), ADR 0005): who may sign in at all, and per team
+who may view or edit its cards on the Team view, the Backlog and the
+Strategy board. It is stored in the primary under `access/` and read
+with the board; a board without `access/policy.yaml` is exactly as open
+as this table says. The forge's answer stays the outer gate: the policy
+never lets anyone read or write a repository the forge does not.
+
+#### The access files
+
+```yaml
+# access/policy.yaml — its presence turns the policy on
+signIn:            # absent: everyone the forge lets read the board;
+  - alice          # present (even []): these, the admins and every
+admins:            # team's members only
+  - root
+roles:             # the board's own roles; viewer and editor are built in
+  - name: planner  # and may not be redefined
+    rules:
+      - resources: [strategy]   # team | backlog | strategy | *
+        verbs: [view, edit]     # view | edit | *  (edit implies view)
+```
+
+```yaml
+# access/teams/<team-id>.yaml — the team's roster id, so a rename keeps it
+visibility: private   # public (default) | private
+members:
+  - login: alice
+    role: editor      # viewer | editor | a role of policy.yaml
+```
+
+Both are roster files: unknown top-level keys are kept on rewrite; a
+member entry or a role is rewritten whole. Only the primary's count — the
+same files in another repository are ignored, so a writer of a secondary
+repository cannot grant itself anything. A team entry whose id no
+`teams/<id>.yaml` declares is ignored; deleting a team leaves its entry
+inert. An entry that says nothing (public, nobody bound) is not written:
+the server removes the file instead. The server writes the whole policy
+as ONE commit, and a rebase merges these files
+field by field like every roster file. A writer must not bind a member to
+a role nobody defines and must not bind one login twice in a team (the
+server refuses both; reading, it grants nothing for them). A change of
+the policy ends every open watch with a 410, so every client re-lists
+under the new rules.
 
 ### Board identity
 

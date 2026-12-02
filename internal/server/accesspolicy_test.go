@@ -12,7 +12,7 @@ import (
 	"github.com/aenix-io/aeman/pkg/gitstore"
 )
 
-// A13–A20 — the access policy enforced by the server (docs/design/access.md):
+// AC13–AC20 — the access policy enforced by the server (docs/design/access.md):
 // on REST, on the watch stream and on MCP alike, inside the forge's own
 // per-repository rights, which stay the outer gate.
 
@@ -72,7 +72,7 @@ func titlesAs(t *testing.T, srv *Server, login string) []string {
 	return out
 }
 
-// A13 — a board without access files behaves exactly as before: everyone
+// AC13 — a board without access files behaves exactly as before: everyone
 // the forge lets read signs in, sees every card and edits what the forge
 // lets them write; the review says the policy is off and anyone who may
 // write the primary may turn it on.
@@ -100,7 +100,7 @@ func TestABoardWithNoPolicyIsOpenAsBefore(t *testing.T) {
 	}
 }
 
-// A14 — the allowlist is a gate in front of every route: an unlisted login
+// AC14 — the allowlist is a gate in front of every route: an unlisted login
 // is refused with signInRefused; the listed, the admins and the members are
 // let in.
 func TestTheSignInAllowlist(t *testing.T) {
@@ -119,7 +119,7 @@ func TestTheSignInAllowlist(t *testing.T) {
 	}
 }
 
-// A15 — reads follow the policy: a private team's cards and roster entry
+// AC15 — reads follow the policy: a private team's cards and roster entry
 // are absent for a non-member; members and admins see them.
 func TestReadsFollowThePolicy(t *testing.T) {
 	srv := policyBoard(t, true)
@@ -143,7 +143,7 @@ func TestReadsFollowThePolicy(t *testing.T) {
 	}
 }
 
-// A16 — writes follow the policy: a viewer is refused, an editor writes, a
+// AC16 — writes follow the policy: a viewer is refused, an editor writes, a
 // move into a team needs edit there too, and the sprint door (capacity,
 // carry-over) needs edit on the team's Team view.
 func TestWritesFollowThePolicy(t *testing.T) {
@@ -173,7 +173,7 @@ func TestWritesFollowThePolicy(t *testing.T) {
 	}
 }
 
-// A17 — the board's roster (teams, customers, people's capacity) is the
+// AC17 — the board's roster (teams, customers, people's capacity) is the
 // admins' once a policy is on.
 func TestRosterWritesAreTheAdmins(t *testing.T) {
 	srv := policyBoard(t, true)
@@ -195,7 +195,7 @@ func TestRosterWritesAreTheAdmins(t *testing.T) {
 	}
 }
 
-// A18 — the review is the one answer the frontend asks: per visible team,
+// AC18 — the review is the one answer the frontend asks: per visible team,
 // the visitor's role and verbs; private teams of others are not named.
 func TestTheAccessReview(t *testing.T) {
 	srv := policyBoard(t, true)
@@ -236,7 +236,7 @@ func TestTheAccessReview(t *testing.T) {
 	}
 }
 
-// A19 — the policy is managed through the API by the admins only, read and
+// AC19 — the policy is managed through the API by the admins only, read and
 // written whole; a change applies at once, and a policy that drops its
 // writer from the admins is refused.
 func TestManagingThePolicy(t *testing.T) {
@@ -284,7 +284,7 @@ func TestManagingThePolicy(t *testing.T) {
 	}
 }
 
-// A20 — the watch stream is filtered per visitor by the same rules, and a
+// AC20 — the watch stream is filtered per visitor by the same rules, and a
 // change of the policy ends every watch (410), so each client re-lists
 // under the new rules rather than holding cards it may no longer see.
 func TestTheWatchFollowsThePolicy(t *testing.T) {

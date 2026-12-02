@@ -144,7 +144,7 @@ func TestMCPListsTools(t *testing.T) {
 		"unassign_work",
 		// The customer roster (docs/design/ownership.md, O9).
 		"add_customer", "rename_customer", "reorder_customers", "delete_customer",
-		// The access policy (docs/design/access.md, A21).
+		// The access policy (docs/design/access.md, AC21).
 		"access_review", "get_access", "set_access",
 	}
 	for _, w := range want {

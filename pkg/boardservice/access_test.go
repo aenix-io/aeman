@@ -10,7 +10,7 @@ import (
 	"github.com/aenix-io/aeman/pkg/boardservice/boardservicetest"
 )
 
-// A11 — the access policy is written through the service (ADR 0002: every
+// AC11 — the access policy is written through the service (ADR 0002: every
 // rule where every door passes). The service validates it, names each team
 // entry by the team's roster id so a rename keeps it, and refuses a policy
 // that would leave the person writing it unable to manage it.

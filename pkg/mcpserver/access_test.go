@@ -8,7 +8,7 @@ import (
 	"github.com/aenix-io/aeman/pkg/boardservice/boardservicetest"
 )
 
-// A21 — the access policy has the same doors on MCP as on REST: the review
+// AC21 — the access policy has the same doors on MCP as on REST: the review
 // an agent reads before acting for somebody, and the whole policy read and
 // written through the same service rules (a policy leaving its writer out of
 // the admins is refused here exactly as there).

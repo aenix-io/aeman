@@ -10,7 +10,7 @@ import (
 	"github.com/aenix-io/aeman/pkg/board"
 )
 
-// Access — docs/design/access.md, rows A1–A16. The policy is read with the
+// Access — docs/design/access.md, rows AC1–AC21. The policy is read with the
 // board (Board.Access) and written whole, as one change. Who may write it
 // is the visibility layer's question (the admins, or anyone who may write
 // the primary while there is no policy); what may be written is this one's.
