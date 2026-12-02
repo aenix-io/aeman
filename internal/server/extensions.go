@@ -198,6 +198,20 @@ type extensionLink struct {
 	Href  string `json:"href"`
 }
 
+// newServerExtensions builds the running extensions for a server: the host
+// redirect's base is the configured one, else the sign-in's.
+func newServerExtensions(opts Options) (*extensions, error) {
+	cfg := opts.Extensions
+	base := cfg.BaseURL
+	if base == "" && opts.Auth != nil {
+		base = strings.TrimRight(opts.Auth.BaseURL, "/")
+	}
+	if len(cfg.Hosts) > 0 && base == "" {
+		return nil, errors.New("AEMAN_EXTENSION_HOSTS redirects to AEMAN_BASE_URL, which is not set")
+	}
+	return newExtensions(cfg, base, opts.Logger), nil
+}
+
 func newExtensions(cfg *ExtensionsConfig, base string, log *slog.Logger) *extensions {
 	x := &extensions{
 		log:    log,
@@ -461,7 +475,8 @@ func (s *Server) registerExtensions(mux *http.ServeMux, spa http.Handler) {
 			if r.URL.RawQuery != "" {
 				target += "?" + r.URL.RawQuery
 			}
-			http.Redirect(w, r, target, http.StatusMovedPermanently)
+			// The target is this extension's own prefix on this origin.
+			http.Redirect(w, r, target, http.StatusMovedPermanently) //nolint:gosec // same-origin path built from a configured name
 			return
 		}
 		v, ok := s.extensionVisitor(r)
@@ -660,6 +675,6 @@ func (s *Server) hostRedirect(next http.Handler) http.Handler {
 		}
 		// 307: the method and body survive, and nothing is cached for good —
 		// the mapping is configuration and may change.
-		http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+		http.Redirect(w, r, target, http.StatusTemporaryRedirect) //nolint:gosec // the configured base URL, the path kept under /x/<name>
 	})
 }

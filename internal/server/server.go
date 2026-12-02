@@ -338,18 +338,21 @@ func New(opts Options) (*Server, error) {
 		s.auth.learned = s.people.learnUser
 	}
 
-	if cfg := opts.Extensions; cfg != nil {
-		base := cfg.BaseURL
-		if base == "" && opts.Auth != nil {
-			base = strings.TrimRight(opts.Auth.BaseURL, "/")
-		}
-		if len(cfg.Hosts) > 0 && base == "" {
+	if opts.Extensions != nil {
+		ext, err := newServerExtensions(opts)
+		if err != nil {
 			_ = s.dataLock.Close()
-			return nil, errors.New("AEMAN_EXTENSION_HOSTS redirects to AEMAN_BASE_URL, which is not set")
+			return nil, err
 		}
-		s.ext = newExtensions(cfg, base, s.log)
+		s.ext = ext
 	}
+	s.handler = s.routes(dist)
+	return s, nil
+}
 
+// routes builds the server's handler: the mux and the middleware chain every
+// request passes through, outermost first.
+func (s *Server) routes(dist fs.FS) http.Handler {
 	spa := spaHandler(dist)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/healthz", s.handleHealthz)
@@ -377,12 +380,11 @@ func New(opts Options) (*Server, error) {
 		s.registerExtensions(mux, spa)
 	}
 	mux.Handle("/", spa)
-	var outer http.Handler = limitBody(s.setupGate(clientIDMiddleware(s.csrfGuard(s.actorMiddleware(s.accessMiddleware(s.actionMiddleware(staleMiddleware(s.recordWriteGuard(s.rejectUncleanAPIPath(mux))))))))))
+	outer := limitBody(s.setupGate(clientIDMiddleware(s.csrfGuard(s.actorMiddleware(s.accessMiddleware(s.actionMiddleware(staleMiddleware(s.recordWriteGuard(s.rejectUncleanAPIPath(mux))))))))))
 	if s.ext != nil && len(s.ext.hosts) > 0 {
 		outer = s.hostRedirect(outer)
 	}
-	s.handler = logRequests(s.log, outer)
-	return s, nil
+	return logRequests(s.log, outer)
 }
 
 // maxBodyBytes caps a request body. Every legitimate payload is far under it —

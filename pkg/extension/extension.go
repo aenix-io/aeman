@@ -24,7 +24,7 @@ import (
 // the incoming request loses all of them, not just these.
 const (
 	HeaderIdentity   = "X-Aeman-Identity"
-	HeaderForgeToken = "X-Aeman-Forge-Token"
+	HeaderForgeToken = "X-Aeman-Forge-Token" //nolint:gosec // a header name, not a credential
 	HeaderForge      = "X-Aeman-Forge"
 	HeaderForgeHost  = "X-Aeman-Forge-Host"
 	// HeaderPrefix is the prefix aeman strips from every incoming request.
