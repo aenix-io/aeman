@@ -311,6 +311,27 @@ func (p *Policy) CanCard(login string, ix *Index, c Card, v Verb) bool {
 	return CardAllowed(func(team string) Grant { return p.Grant(login, team) }, ix, c, v)
 }
 
+// RenameTeam is the policy with a team's entry under its new name — a copy,
+// since a policy is shared by every projection that holds it.
+func (p *Policy) RenameTeam(from, to string) *Policy {
+	if p == nil {
+		return nil
+	}
+	ta, ok := p.Teams[from]
+	if !ok || from == to {
+		return p
+	}
+	out := *p
+	out.Teams = make(map[string]TeamAccess, len(p.Teams))
+	for name, e := range p.Teams {
+		if name != from {
+			out.Teams[name] = e
+		}
+	}
+	out.Teams[to] = ta
+	return &out
+}
+
 // ErrInvalidPolicy is a policy the model cannot hold.
 var ErrInvalidPolicy = errors.New("invalid access policy")
 

@@ -24,12 +24,36 @@ type AccessBackend interface {
 	SetAccess(ctx context.Context, b board.Board, p *board.Policy) error
 }
 
+// AccessManager is a backend that decides who may manage the policy (the
+// server's visibility layer); the service asks it before anything else.
+type AccessManager interface {
+	MayManageAccess(ctx context.Context, b board.Board) error
+}
+
 // ErrAccessUnsupported is a backend that keeps no access policy.
 var ErrAccessUnsupported = errors.New("this board's storage keeps no access policy")
 
 // ErrAccessLockout is a policy that does not keep the person writing it
 // among the admins: nobody they know of could change it back.
 var ErrAccessLockout = errors.New("keep yourself among the admins: the policy would leave you unable to change it")
+
+// ErrSignInRefused is a login the policy's sign-in allowlist does not admit.
+var ErrSignInRefused = errors.New("this board does not admit your account: ask one of its admins")
+
+// MayManageAccess reports whether the caller may read and write the policy
+// whole (nil: yes), as the backend decides; a backend that decides nothing
+// lets everyone — it has no visitors.
+func (s *Service) MayManageAccess(ctx context.Context, boardID string) error {
+	m, ok := s.backend.(AccessManager)
+	if !ok {
+		return nil
+	}
+	b, err := s.backend.LoadBoard(ctx, boardID)
+	if err != nil {
+		return err
+	}
+	return m.MayManageAccess(ctx, b)
+}
 
 // Access is the board's access policy; nil when there is none.
 func (s *Service) Access(ctx context.Context, boardID string) (*board.Policy, error) {
@@ -52,6 +76,13 @@ func (s *Service) SetAccess(ctx context.Context, boardID string, p *board.Policy
 	b, err := s.backend.LoadBoard(ctx, boardID)
 	if err != nil {
 		return err
+	}
+	// Whether the caller may write it at all comes before what they wrote:
+	// a refusal for a policy nobody let them change says nothing about it.
+	if m, ok := s.backend.(AccessManager); ok {
+		if err := m.MayManageAccess(ctx, b); err != nil {
+			return err
+		}
 	}
 	if p == nil {
 		return ab.SetAccess(ctx, b, nil)

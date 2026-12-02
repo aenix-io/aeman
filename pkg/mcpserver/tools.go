@@ -981,3 +981,57 @@ func (h *server) deleteCustomer(ctx context.Context, _ *mcp.CallToolRequest, in 
 	}
 	return nil, statusOutput{Status: "deleted"}, nil
 }
+
+// ---- access (docs/design/access.md) ----
+
+type accessReviewInput struct {
+	boardRef
+}
+
+// accessReview is what the person you act for may do: the answer the
+// board's own screens ask before drawing a control.
+func (h *server) accessReview(ctx context.Context, _ *mcp.CallToolRequest, in accessReviewInput) (*mcp.CallToolResult, apiserver.AccessReview, error) {
+	svc, boardID, err := h.ref(ctx, in.boardRef)
+	if err != nil {
+		return nil, apiserver.AccessReview{}, err
+	}
+	b, err := svc.Board(ctx, boardID)
+	if err != nil {
+		return nil, apiserver.AccessReview{}, err
+	}
+	manage := svc.MayManageAccess(ctx, boardID) == nil
+	return nil, apiserver.AccessReviewOf(b.Access, board.ActorFrom(ctx), manage, apiserver.BoardTeams(b)), nil
+}
+
+// getAccess is the whole policy, for whoever may manage it.
+func (h *server) getAccess(ctx context.Context, _ *mcp.CallToolRequest, in accessReviewInput) (*mcp.CallToolResult, apiserver.AccessPolicy, error) {
+	svc, boardID, err := h.ref(ctx, in.boardRef)
+	if err != nil {
+		return nil, apiserver.AccessPolicy{}, err
+	}
+	if err := svc.MayManageAccess(ctx, boardID); err != nil {
+		return nil, apiserver.AccessPolicy{}, err
+	}
+	b, err := svc.Board(ctx, boardID)
+	if err != nil {
+		return nil, apiserver.AccessPolicy{}, err
+	}
+	return nil, apiserver.AccessPolicyOf(b.Access, apiserver.BoardTeams(b)), nil
+}
+
+type setAccessInput struct {
+	boardRef
+	Policy apiserver.AccessPolicySpec `json:"policy" jsonschema:"the whole policy, as get_access answers its spec"`
+}
+
+// setAccess replaces the whole policy.
+func (h *server) setAccess(ctx context.Context, req *mcp.CallToolRequest, in setAccessInput) (*mcp.CallToolResult, apiserver.AccessPolicy, error) {
+	svc, boardID, err := h.ref(ctx, in.boardRef)
+	if err != nil {
+		return nil, apiserver.AccessPolicy{}, err
+	}
+	if err := svc.SetAccess(ctx, boardID, in.Policy.Policy()); err != nil {
+		return nil, apiserver.AccessPolicy{}, err
+	}
+	return h.getAccess(ctx, req, accessReviewInput{boardRef: in.boardRef})
+}

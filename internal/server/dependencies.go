@@ -100,9 +100,12 @@ func (v *visibleBackend) SetDependsOn(ctx context.Context, bd board.Board, card 
 		if full, ok := ix.Find(card.ItemID); ok {
 			card = full
 		}
+		// Hidden is what the visitor cannot see: another repository, or a
+		// card the board's access policy keeps from them.
+		sees := r.seer(whole.Access, ix)
 		hidden := func(id string) bool {
 			t, held := ix.Find(id)
-			return held && !r.canRead(t.Domain)
+			return held && !sees(t)
 		}
 		merged := keepHidden(card.DependsOn, ids, hidden)
 		if problem, _ := board.CheckDependsOn(whole, card.ItemID, merged); problem != board.DependencyFine {
@@ -111,7 +114,7 @@ func (v *visibleBackend) SetDependsOn(ctx context.Context, bd board.Board, card 
 		// The cache merges again under its write lock, with the card as it
 		// stands then; a backend without one takes this snapshot's merge.
 		if sb, ok := v.Backend.(*storeBackend); ok {
-			return sb.setDependsOnKeeping(ctx, bd, card, ids, func(t board.Card) bool { return r.canRead(t.Domain) })
+			return sb.setDependsOnKeeping(ctx, bd, card, ids, sees)
 		}
 		ids = merged
 	}

@@ -33,6 +33,21 @@ type domainRights struct {
 	primary string
 	read    map[string]bool
 	write   map[string]bool
+	// login is the visitor the rights are for — what the board's access
+	// policy is asked about (docs/design/access.md). Stamped per request
+	// (as), since the forge's answer is cached and shared.
+	login string
+}
+
+// as is the rights stamped with the visitor's login, a copy: the forge's
+// answer is cached per visitor and handed to every request.
+func (r *domainRights) as(login string) *domainRights {
+	if r == nil {
+		return nil
+	}
+	out := *r
+	out.login = login
+	return &out
 }
 
 func (r *domainRights) or(d string) string {
@@ -530,6 +545,11 @@ func (s *Server) accessMiddleware(next http.Handler) http.Handler {
 				return
 			}
 			writeProblem(w, problem(http.StatusForbidden, "accessUndecided", "access could not be decided: "+err.Error()))
+			return
+		}
+		rights = rights.as(login)
+		if err := s.signInGate(r.Context(), rights); err != nil {
+			writeProblem(w, problemFor(err))
 			return
 		}
 		r = r.WithContext(withRights(r.Context(), rights))

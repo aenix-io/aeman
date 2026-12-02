@@ -332,3 +332,24 @@ func TestAccessCaseTable(t *testing.T) {
 		}
 	}
 }
+
+// A12 — a team's entry follows a rename (the cache renames in place; the
+// file is stored by id and needs nothing), and the original policy, shared
+// by projections already handed out, is left as it was.
+func TestRenameTeamKeepsTheEntry(t *testing.T) {
+	p := portalPolicy()
+	q := p.RenameTeam("ops", "platform")
+	if !q.Teams["platform"].Private() || q.TeamVisible("stranger", "platform") {
+		t.Fatal("the renamed private team lost its entry")
+	}
+	if _, still := q.Teams["ops"]; still {
+		t.Fatal("the old name kept an entry")
+	}
+	if _, ok := p.Teams["ops"]; !ok {
+		t.Fatal("the shared policy was modified")
+	}
+	var none *Policy
+	if none.RenameTeam("a", "b") != nil {
+		t.Fatal("no policy stays none")
+	}
+}
