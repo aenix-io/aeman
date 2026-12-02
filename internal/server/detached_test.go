@@ -215,6 +215,13 @@ func TestDetachedKeepsNilContainersNil(t *testing.T) {
 // above separately pins the place where this guard and the clone could
 // otherwise diverge: the paths at which Card's containers are exempt because
 // detached already cloned them.
+// sharedImmutable are the fields every copy is MEANT to share: values nobody
+// mutates in place. The access policy is one (docs/design/access.md): it is
+// replaced whole on every write and reload, and a rename builds a new one
+// (board.Policy.RenameTeam), so a projection handed out keeps deciding by
+// the policy it was made with.
+var sharedImmutable = map[string]bool{"Board.Access": true}
+
 func TestTypesBelowTheClonedOnesAreFlat(t *testing.T) {
 	descended := map[reflect.Type]bool{
 		reflect.TypeFor[board.Board](): true,
@@ -250,6 +257,9 @@ func TestTypesBelowTheClonedOnesAreFlat(t *testing.T) {
 			for i := range t.NumField() {
 				f := t.Field(i)
 				fieldPath := path + "." + f.Name
+				if sharedImmutable[fieldPath] {
+					continue
+				}
 				if !f.IsExported() {
 					// detached is in another package, so it cannot reach
 					// these at all: a container here is uncloneable rather

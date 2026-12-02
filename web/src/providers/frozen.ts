@@ -28,6 +28,9 @@ const READS = new Set([
   "listLog",
   "listDayLogs",
   "listNotes",
+  // What the visitor may do, and the policy itself: asked, never written.
+  "getAccessReview",
+  "getAccess",
 ]);
 
 // QUIET are calls that change nothing durable and are not worth an error:

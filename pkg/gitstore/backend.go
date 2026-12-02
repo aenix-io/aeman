@@ -338,6 +338,8 @@ func boardFromSnapshotIn(primary string, s Snapshot) board.Board {
 	bd := board.NewBoardIn(primary, cards)
 	// The customer roster, in rank order (ties by creation, then id).
 	bd.Customers = customersOf(s.Customers)
+	// The access policy, its team entries named by the teams' names.
+	bd.Access = policyOf(s)
 	// The people the roster knows: users/<login>.yaml in the primary — a
 	// capacity a lead set travels here.
 	for _, u := range s.Users {

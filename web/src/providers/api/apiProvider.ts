@@ -556,6 +556,18 @@ export const apiProvider: Provider = {
     await client.POST("/teams/actions/capacity", { body: { team, points } });
   },
 
+  async getAccessReview() {
+    return answered(client.GET("/access/review"));
+  },
+
+  async getAccess() {
+    return answered(client.GET("/access"));
+  },
+
+  async setAccess(spec) {
+    return answered(client.PUT("/access", { body: spec }));
+  },
+
   async takePlanItem(uid: string): Promise<Card> {
     uid = await resolveCardId(uid);
     // The `all` board: a plan item stands on no backlog listing, and `take`

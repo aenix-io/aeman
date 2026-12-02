@@ -1,0 +1,95 @@
+[
+  {
+    "name": "nothing granted: nothing allowed",
+    "cards": [
+      {"itemId": "W", "title": "in work", "team": "a", "day": "2026-08-26"}
+    ],
+    "grants": {},
+    "expect": {"W": {"view": false, "edit": false}}
+  },
+  {
+    "name": "team view: in-work tasks only, parked and strategy stay out",
+    "cards": [
+      {"itemId": "G", "title": "goal", "type": "goal", "team": "a"},
+      {"itemId": "W", "title": "in work", "team": "a", "day": "2026-08-26"},
+      {"itemId": "P", "title": "parked", "team": "a", "parked": true}
+    ],
+    "grants": {"a": {"team": ["view"]}},
+    "expect": {
+      "G": {"view": false, "edit": false},
+      "W": {"view": true, "edit": false},
+      "P": {"view": false, "edit": false}
+    }
+  },
+  {
+    "name": "edit implies view",
+    "cards": [
+      {"itemId": "P", "title": "parked", "team": "a", "parked": true}
+    ],
+    "grants": {"a": {"backlog": ["edit"]}},
+    "expect": {"P": {"view": true, "edit": true}}
+  },
+  {
+    "name": "strategy reaches every descendant, at any depth, under the inherited team",
+    "cards": [
+      {"itemId": "G", "title": "goal", "type": "goal", "team": "a"},
+      {"itemId": "E", "title": "epic", "type": "epic", "parent": "G"},
+      {"itemId": "T", "title": "task", "parent": "E", "parked": true},
+      {"itemId": "S", "title": "subtask", "parent": "T", "day": "2026-08-26"},
+      {"itemId": "R", "title": "review", "reviewOf": "T", "day": "2026-08-26"}
+    ],
+    "grants": {"a": {"strategy": ["edit"]}},
+    "expect": {
+      "G": {"view": true, "edit": true},
+      "E": {"view": true, "edit": true},
+      "T": {"view": true, "edit": true},
+      "S": {"view": true, "edit": true},
+      "R": {"view": true, "edit": true}
+    }
+  },
+  {
+    "name": "a task's own team wins over the plan's",
+    "cards": [
+      {"itemId": "E", "title": "epic", "type": "epic", "team": "a"},
+      {"itemId": "T", "title": "task", "parent": "E", "team": "b", "day": "2026-08-26"}
+    ],
+    "grants": {"a": {"strategy": ["edit"]}},
+    "expect": {
+      "E": {"view": true, "edit": true},
+      "T": {"view": false, "edit": false}
+    }
+  },
+  {
+    "name": "rights add up across resources",
+    "cards": [
+      {"itemId": "E", "title": "epic", "type": "epic", "team": "a"},
+      {"itemId": "T", "title": "task", "parent": "E", "day": "2026-08-26"}
+    ],
+    "grants": {"a": {"strategy": ["view"], "team": ["edit"]}},
+    "expect": {
+      "E": {"view": true, "edit": false},
+      "T": {"view": true, "edit": true}
+    }
+  },
+  {
+    "name": "no team is the no-team group, a team like any other",
+    "cards": [
+      {"itemId": "N", "title": "nobody's", "day": "2026-08-26"}
+    ],
+    "grants": {"": {"team": ["view"]}},
+    "expect": {"N": {"view": true, "edit": false}}
+  },
+  {
+    "name": "an admin may everything",
+    "admin": true,
+    "cards": [
+      {"itemId": "W", "title": "in work", "team": "a", "day": "2026-08-26"},
+      {"itemId": "G", "title": "goal", "type": "goal", "team": "b"}
+    ],
+    "grants": {},
+    "expect": {
+      "W": {"view": true, "edit": true},
+      "G": {"view": true, "edit": true}
+    }
+  }
+]

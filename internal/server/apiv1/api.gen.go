@@ -211,7 +211,9 @@ func (e NoteListKind) Valid() bool {
 
 // Defines values for ProblemCode.
 const (
+	AccessLockout           ProblemCode = "accessLockout"
 	AccessUndecided         ProblemCode = "accessUndecided"
+	AccessUnsupported       ProblemCode = "accessUnsupported"
 	AlreadyFinished         ProblemCode = "alreadyFinished"
 	AlreadyInWork           ProblemCode = "alreadyInWork"
 	AuthorizationExpired    ProblemCode = "authorizationExpired"
@@ -242,6 +244,7 @@ const (
 	InvalidBody             ProblemCode = "invalidBody"
 	InvalidDay              ProblemCode = "invalidDay"
 	InvalidParameter        ProblemCode = "invalidParameter"
+	InvalidPolicy           ProblemCode = "invalidPolicy"
 	InvalidSelector         ProblemCode = "invalidSelector"
 	InvalidStage            ProblemCode = "invalidStage"
 	NameTaken               ProblemCode = "nameTaken"
@@ -273,6 +276,7 @@ const (
 	PointsRequired          ProblemCode = "pointsRequired"
 	ReviewCardLink          ProblemCode = "reviewCardLink"
 	SetupRequired           ProblemCode = "setupRequired"
+	SignInRefused           ProblemCode = "signInRefused"
 	SomebodysCard           ProblemCode = "somebodysCard"
 	StoreLost               ProblemCode = "storeLost"
 	SubtaskDepth            ProblemCode = "subtaskDepth"
@@ -297,7 +301,11 @@ const (
 // Valid indicates whether the value is a known member of the ProblemCode enum.
 func (e ProblemCode) Valid() bool {
 	switch e {
+	case AccessLockout:
+		return true
 	case AccessUndecided:
+		return true
+	case AccessUnsupported:
 		return true
 	case AlreadyFinished:
 		return true
@@ -358,6 +366,8 @@ func (e ProblemCode) Valid() bool {
 	case InvalidDay:
 		return true
 	case InvalidParameter:
+		return true
+	case InvalidPolicy:
 		return true
 	case InvalidSelector:
 		return true
@@ -420,6 +430,8 @@ func (e ProblemCode) Valid() bool {
 	case ReviewCardLink:
 		return true
 	case SetupRequired:
+		return true
+	case SignInRefused:
 		return true
 	case SomebodysCard:
 		return true
@@ -550,6 +562,39 @@ func (e ListCardsParamsGroup) Valid() bool {
 		return false
 	}
 }
+
+// AccessBinding defines model for AccessBinding.
+type AccessBinding = apiserver.AccessBinding
+
+// AccessPolicy The board's access policy as a resource.
+type AccessPolicy = apiserver.AccessPolicy
+
+// AccessPolicySpec The policy. Off (`enabled: false`), the board is open to everyone the forge lets read it; on, nothing is allowed unless a rule allows it, and rules only add.
+type AccessPolicySpec = apiserver.AccessPolicySpec
+
+// AccessReview defines model for AccessReview.
+type AccessReview = apiserver.AccessReview
+
+// AccessReviewStatus defines model for AccessReviewStatus.
+type AccessReviewStatus = apiserver.AccessReviewStatus
+
+// AccessRole defines model for AccessRole.
+type AccessRole = apiserver.AccessRole
+
+// AccessRule Verbs (`view`, `edit`, `*`) on resources (`team`, `backlog`, `strategy`, `*`). Edit implies view.
+type AccessRule = apiserver.AccessRule
+
+// AccessSignIn Restricted, only these logins, the admins and the teams' members sign in; otherwise everyone the forge lets read the board.
+type AccessSignIn = apiserver.AccessSignIn
+
+// AccessTeam defines model for AccessTeam.
+type AccessTeam = apiserver.AccessTeam
+
+// AccessTeamReview defines model for AccessTeamReview.
+type AccessTeamReview = apiserver.AccessTeamReview
+
+// AccessVerbs defines model for AccessVerbs.
+type AccessVerbs = apiserver.AccessVerbs
 
 // AddCustomerBody defines model for AddCustomerBody.
 type AddCustomerBody struct {
@@ -1334,6 +1379,9 @@ type TakeCardParams struct {
 	Snapshot *Snapshot `form:"snapshot,omitempty" json:"snapshot,omitempty"`
 }
 
+// SetAccessJSONRequestBody defines body for SetAccess for application/json ContentType.
+type SetAccessJSONRequestBody = AccessPolicySpec
+
 // MoveTogetherJSONRequestBody defines body for MoveTogether for application/json ContentType.
 type MoveTogetherJSONRequestBody = MoveTogetherBody
 
@@ -1408,6 +1456,15 @@ type RemoveCardJSONRequestBody = RemoveCardBody
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetAccess The board's access policy, whole.
+	// (GET /access)
+	GetAccess(w http.ResponseWriter, r *http.Request)
+	// SetAccess Replace the board's access policy, as one commit.
+	// (PUT /access)
+	SetAccess(w http.ResponseWriter, r *http.Request)
+	// GetAccessReview What the caller may do on this board.
+	// (GET /access/review)
+	GetAccessReview(w http.ResponseWriter, r *http.Request)
 	// GetBoard The board: title, the team roster, the people and the visitor's domains.
 	// (GET /board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
@@ -1541,6 +1598,48 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetAccess operation middleware
+func (siw *ServerInterfaceWrapper) GetAccess(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccess(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetAccess operation middleware
+func (siw *ServerInterfaceWrapper) SetAccess(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetAccess(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAccessReview operation middleware
+func (siw *ServerInterfaceWrapper) GetAccessReview(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccessReview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetBoard operation middleware
 func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Request) {
@@ -3626,12 +3725,130 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/teams/actions/rename", wrapper.RenameTeam)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/teams/actions/capacity", wrapper.SetTeamCapacity)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/presence", wrapper.SetPresence)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/access", wrapper.GetAccess)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/access", wrapper.SetAccess)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/access/review", wrapper.GetAccessReview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/openapi.json", wrapper.GetOpenAPI)
 
 	return m
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type GetAccessRequestObject struct {
+}
+
+type GetAccessResponseObject interface {
+	VisitGetAccessResponse(w http.ResponseWriter) error
+}
+
+type GetAccess200JSONResponse AccessPolicy
+
+func (response GetAccess200JSONResponse) VisitGetAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccessdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetAccessdefaultApplicationProblemPlusJSONResponse) VisitGetAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccessRequestObject struct {
+	Body *SetAccessJSONRequestBody
+}
+
+type SetAccessResponseObject interface {
+	VisitSetAccessResponse(w http.ResponseWriter) error
+}
+
+type SetAccess200JSONResponse AccessPolicy
+
+func (response SetAccess200JSONResponse) VisitSetAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAccessdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetAccessdefaultApplicationProblemPlusJSONResponse) VisitSetAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccessReviewRequestObject struct {
+}
+
+type GetAccessReviewResponseObject interface {
+	VisitGetAccessReviewResponse(w http.ResponseWriter) error
+}
+
+type GetAccessReview200JSONResponse AccessReview
+
+func (response GetAccessReview200JSONResponse) VisitGetAccessReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccessReviewdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetAccessReviewdefaultApplicationProblemPlusJSONResponse) VisitGetAccessReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetBoardRequestObject struct {
 	Params GetBoardParams
@@ -5195,6 +5412,15 @@ func (response TakeCarddefaultApplicationProblemPlusJSONResponse) VisitTakeCardR
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetAccess The board's access policy, whole.
+	// (GET /access)
+	GetAccess(ctx context.Context, request GetAccessRequestObject) (GetAccessResponseObject, error)
+	// SetAccess Replace the board's access policy, as one commit.
+	// (PUT /access)
+	SetAccess(ctx context.Context, request SetAccessRequestObject) (SetAccessResponseObject, error)
+	// GetAccessReview What the caller may do on this board.
+	// (GET /access/review)
+	GetAccessReview(ctx context.Context, request GetAccessReviewRequestObject) (GetAccessReviewResponseObject, error)
 	// GetBoard The board: title, the team roster, the people and the visitor's domains.
 	// (GET /board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
@@ -5357,6 +5583,85 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetAccess operation middleware
+func (sh *strictHandler) GetAccess(w http.ResponseWriter, r *http.Request) {
+	var request GetAccessRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAccess(ctx, request.(GetAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccessResponseObject); ok {
+		if err := validResponse.VisitGetAccessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetAccess operation middleware
+func (sh *strictHandler) SetAccess(w http.ResponseWriter, r *http.Request) {
+	var request SetAccessRequestObject
+
+	var body SetAccessJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetAccess(ctx, request.(SetAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetAccessResponseObject); ok {
+		if err := validResponse.VisitSetAccessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAccessReview operation middleware
+func (sh *strictHandler) GetAccessReview(w http.ResponseWriter, r *http.Request) {
+	var request GetAccessReviewRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAccessReview(ctx, request.(GetAccessReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccessReview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccessReviewResponseObject); ok {
+		if err := validResponse.VisitGetAccessReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetBoard operation middleware

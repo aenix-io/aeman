@@ -64,7 +64,19 @@ func (v *visibleBackend) LoadBoard(ctx context.Context, boardID string) (board.B
 	if !r.canRead(v.primary) {
 		return board.Board{}, boardservice.ErrForbidden
 	}
-	return board.Visible(bd, v.primary, r.readable), nil
+	return board.VisibleTo(bd, v.primary, r.readable, r.login), nil
+}
+
+// pastUnderToday projects a past board under TODAY's policy: a visitor
+// taken off a private team does not keep reading its history, and one let
+// in reads it whole. A team's entry is looked up by the name it has now.
+func (v *visibleBackend) pastUnderToday(ctx context.Context, past board.Board, r *domainRights) (board.Board, error) {
+	p, err := v.policy(ctx, board.Board{Board: past.Board})
+	if err != nil {
+		return board.Board{}, err
+	}
+	past.Access = p
+	return board.VisibleTo(past, v.primary, r.readable, r.login), nil
 }
 
 // LoadBoardAsOf projects a PAST day's board the same way as the live one: a
@@ -86,7 +98,8 @@ func (v *visibleBackend) LoadBoardAsOf(ctx context.Context, boardID string, at t
 	if !rights.canRead(v.primary) {
 		return board.Board{}, false, boardservice.ErrForbidden
 	}
-	return board.Visible(bd, v.primary, rights.readable), true, nil
+	bd, err = v.pastUnderToday(ctx, bd, rights)
+	return bd, err == nil, err
 }
 
 // LoadBoardOfDay projects a day's board exactly as LoadBoardAsOf projects a
@@ -107,7 +120,8 @@ func (v *visibleBackend) LoadBoardOfDay(ctx context.Context, boardID string, fro
 	if !rights.canRead(v.primary) {
 		return board.Board{}, false, boardservice.ErrForbidden
 	}
-	return board.Visible(bd, v.primary, rights.readable), true, nil
+	bd, err = v.pastUnderToday(ctx, bd, rights)
+	return bd, err == nil, err
 }
 
 // LoadCards omits what the visitor cannot read.
@@ -120,9 +134,20 @@ func (v *visibleBackend) LoadCards(ctx context.Context, bd board.Board, ids []st
 	if r == nil {
 		return cards, nil
 	}
+	p, err := v.policy(ctx, bd)
+	if err != nil {
+		return nil, err
+	}
+	sees := r.cardSeer(p, func() *board.Index {
+		whole, err := v.Backend.LoadBoard(ctx, bd.Board)
+		if err != nil {
+			return board.NewIndex(board.Board{})
+		}
+		return board.NewIndex(whole)
+	})
 	out := make([]board.Card, 0, len(cards))
 	for _, c := range cards {
-		if r.canRead(c.Domain) {
+		if sees(c) {
 			out = append(out, c)
 		}
 	}
@@ -156,8 +181,17 @@ func (v *visibleBackend) domainOf(ctx context.Context, bd board.Board, c board.C
 	return v.primary, nil
 }
 
-// write checks the visitor may write the card's domain.
+// write checks the visitor may write the card's domain, and that the
+// board's access policy lets them edit the card.
 func (v *visibleBackend) write(ctx context.Context, bd board.Board, c board.Card) error {
+	if err := v.writeDomain(ctx, bd, c); err != nil {
+		return err
+	}
+	return v.editable(ctx, bd, c, nil)
+}
+
+// writeDomain is the forge's half of write: the card's domain writable.
+func (v *visibleBackend) writeDomain(ctx context.Context, bd board.Board, c board.Card) error {
 	r := rightsFrom(ctx)
 	if r == nil {
 		return nil
@@ -179,11 +213,15 @@ func (v *visibleBackend) writeMove(ctx context.Context, bd board.Board, c board.
 	if r == nil {
 		return nil
 	}
-	if err := v.write(ctx, bd, c); err != nil {
+	if err := v.writeDomain(ctx, bd, c); err != nil {
 		return err
 	}
 	if board.IsStateTitle(c.Title) {
-		return nil
+		// A team's own entry: a rename is the roster's, the admins'.
+		return v.editable(ctx, bd, c, nil)
+	}
+	if err := v.editable(ctx, bd, c, change); err != nil {
+		return err
 	}
 	whole, err := v.full(ctx, bd)
 	if err != nil {
@@ -216,6 +254,18 @@ func (v *visibleBackend) CreateCard(ctx context.Context, bd board.Board, in boar
 		}
 		if !r.canWrite(target) {
 			return board.Card{}, boardservice.ErrForbidden
+		}
+		if in.Title == board.SprintStateTitle {
+			// Declaring a team is the roster's.
+			if err := v.adminOnly(ctx, bd); err != nil {
+				return board.Card{}, err
+			}
+		} else if p, login, err := v.restricted(ctx, bd); err != nil {
+			return board.Card{}, err
+		} else if p != nil {
+			if err := v.editableAs(p, login, whole, probe); err != nil {
+				return board.Card{}, err
+			}
 		}
 		// The decided domain rides the input, so the optimistic copy the
 		// cache hands out carries it from the first frame; the backend
@@ -264,9 +314,28 @@ func (v *visibleBackend) Reorder(ctx context.Context, bd board.Board, plan board
 		// The cards the visitor may not write are pinned: a rebalance window
 		// stops at them and a gather leaves them where they stand, so an
 		// ordinary move is not refused for a neighbour in another repository.
+		// And the ones the board's access policy does not let them edit,
+		// decided on the board in hand like the domain.
+		p := whole.Access
+		if p.Admin(r.login) {
+			p = nil
+		}
+		var ix *board.Index
+		mayEdit := func(c board.Card) bool {
+			if !r.canWrite(domainOf(c)) {
+				return false
+			}
+			if p == nil {
+				return true
+			}
+			if ix == nil {
+				ix = board.NewIndex(whole)
+			}
+			return p.CanCard(r.login, ix, c, board.VerbEdit)
+		}
 		pinned := map[string]bool{}
 		for _, c := range whole.Cards {
-			if !r.canWrite(domainOf(c)) {
+			if !mayEdit(c) {
 				pinned[c.ItemID] = true
 			}
 		}
@@ -280,7 +349,7 @@ func (v *visibleBackend) Reorder(ctx context.Context, bd board.Board, plan board
 			if !ok {
 				continue
 			}
-			if !r.canWrite(domainOf(c)) {
+			if !mayEdit(c) {
 				return nil, boardservice.ErrForbidden
 			}
 		}
@@ -432,6 +501,9 @@ func (v *visibleBackend) SetSprintState(ctx context.Context, bd board.Board, tea
 		if !r.canWrite(d) {
 			return boardservice.ErrForbidden
 		}
+		if err := v.teamEdit(ctx, bd, team); err != nil {
+			return err
+		}
 	}
 	return v.Backend.SetSprintState(ctx, bd, team, current, previous)
 }
@@ -455,7 +527,12 @@ func (v *visibleBackend) SetSize(ctx context.Context, bd board.Board, card board
 // caller's order. Both write the card's own domain, so both take the card's
 // write check.
 func (v *visibleBackend) SetBacklog(ctx context.Context, bd board.Board, card board.Card, parked bool) error {
-	if err := v.write(ctx, bd, card); err != nil {
+	// Parking moves a task between the Team view and the Backlog: the
+	// policy must let the visitor edit it on both sides.
+	if err := v.writeDomain(ctx, bd, card); err != nil {
+		return err
+	}
+	if err := v.editable(ctx, bd, card, func(c *board.Card) { c.Parked = parked }); err != nil {
 		return err
 	}
 	return v.Backend.SetBacklog(ctx, bd, card, parked)
@@ -474,6 +551,9 @@ func (v *visibleBackend) SetDoneAt(ctx context.Context, bd board.Board, card boa
 func (v *visibleBackend) SetPersonCapacity(ctx context.Context, bd board.Board, login string, points int) error {
 	if r := rightsFrom(ctx); r != nil && !r.canWrite(v.primary) {
 		return boardservice.ErrForbidden
+	}
+	if err := v.adminOnly(ctx, bd); err != nil {
+		return err
 	}
 	return v.Backend.SetPersonCapacity(ctx, bd, login, points)
 }
@@ -494,6 +574,9 @@ func (v *visibleBackend) SetTeamPoints(ctx context.Context, bd board.Board, team
 		}
 		if !r.canWrite(d) {
 			return boardservice.ErrForbidden
+		}
+		if err := v.teamEdit(ctx, bd, team); err != nil {
+			return err
 		}
 	}
 	return v.Backend.SetTeamPoints(ctx, bd, team, points)

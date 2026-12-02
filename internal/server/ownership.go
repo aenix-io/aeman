@@ -180,11 +180,12 @@ func (v *visibleBackend) SetCustomers(ctx context.Context, bd board.Board, card 
 }
 
 // rosterRight is the right to write the customer roster: the primary's.
-func (v *visibleBackend) rosterRight(ctx context.Context) error {
+func (v *visibleBackend) rosterRight(ctx context.Context, bd board.Board) error {
 	if r := rightsFrom(ctx); r != nil && !r.canWrite(v.primary) {
 		return boardservice.ErrForbidden
 	}
-	return nil
+	// And under an access policy, the admins' (docs/design/access.md).
+	return v.adminOnly(ctx, bd)
 }
 
 // AddCustomer needs the right to write the primary.
@@ -193,7 +194,7 @@ func (v *visibleBackend) AddCustomer(ctx context.Context, bd board.Board, name s
 	if err != nil {
 		return board.Customer{}, err
 	}
-	if err := v.rosterRight(ctx); err != nil {
+	if err := v.rosterRight(ctx, bd); err != nil {
 		return board.Customer{}, err
 	}
 	return ob.AddCustomer(ctx, bd, name)
@@ -205,7 +206,7 @@ func (v *visibleBackend) RenameCustomer(ctx context.Context, bd board.Board, id,
 	if err != nil {
 		return err
 	}
-	if err := v.rosterRight(ctx); err != nil {
+	if err := v.rosterRight(ctx, bd); err != nil {
 		return err
 	}
 	return ob.RenameCustomer(ctx, bd, id, name)
@@ -217,7 +218,7 @@ func (v *visibleBackend) MoveCustomer(ctx context.Context, bd board.Board, id, a
 	if err != nil {
 		return err
 	}
-	if err := v.rosterRight(ctx); err != nil {
+	if err := v.rosterRight(ctx, bd); err != nil {
 		return err
 	}
 	return ob.MoveCustomer(ctx, bd, id, afterID)
@@ -234,7 +235,7 @@ func (v *visibleBackend) DeleteCustomer(ctx context.Context, bd board.Board, id 
 	if err != nil {
 		return err
 	}
-	if err := v.rosterRight(ctx); err != nil {
+	if err := v.rosterRight(ctx, bd); err != nil {
 		return err
 	}
 	if rightsFrom(ctx) != nil {

@@ -62,6 +62,11 @@ export type SprintResource = Schemas["Sprint"];
 export type NoteResource = Schemas["Note"];
 export type BoardResource = Schemas["Board"];
 export type NoteListResource = Schemas["NoteList"];
+/** The board's access policy, whole (GET/PUT /access), and what the visitor
+ *  may do (GET /access/review) — docs/design/access.md. */
+export type AccessPolicyResource = Schemas["AccessPolicy"];
+export type AccessPolicySpec = Schemas["AccessPolicySpec"];
+export type AccessReviewResource = Schemas["AccessReview"];
 
 /** WatchFrame is one event on a board's watch WebSocket
  *  (/api/v1/views/{view}/watch), discriminated by `kind`. */

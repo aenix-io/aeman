@@ -40,6 +40,10 @@ tags:
     description: Team names and what a team gets through in a week.
   - name: Presence
     description: Who is looking at what, right now.
+  - name: Access
+    description: >-
+      Who may sign in, who administers, and what each team's members may do —
+      the board's access policy, and the answer to "what may I do".
   - name: Meta
     description: The description of this surface.
 paths:
@@ -1157,6 +1161,75 @@ paths:
           description: The selection is shared.
         default:
           $ref: '#/components/responses/Problem'
+  /access:
+    get:
+      operationId: getAccess
+      tags: [Access]
+      summary: The board's access policy, whole.
+      description: >-
+        Who may sign in, the admins, the roles (the built-in `viewer` and
+        `editor` marked `builtin`) and every team's visibility and members, a
+        team with no entry public with nobody bound. Read by the admins; while
+        no policy is on, by anyone who may write the board's primary
+        repository, who may turn it on. Anyone else is 403 `forbidden`.
+      responses:
+        '200':
+          description: The policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessPolicy'
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: setAccess
+      tags: [Access]
+      summary: Replace the board's access policy, as one commit.
+      description: >-
+        The whole policy at once; `enabled: false` removes it and the board is
+        open again. Who may write it is who may read it. A role, resource, verb
+        or visibility the model does not have, a binding to an undefined role
+        or a login bound twice is 422 `invalidPolicy`; a team the board does
+        not declare 422 `teamNotFound`; a policy that leaves the caller out of
+        the admins 422 `accessLockout`. A change ends every open watch with a
+        410, so each client re-lists under the new rules.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessPolicySpec'
+      responses:
+        '200':
+          description: The policy as it now stands.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessPolicy'
+        default:
+          $ref: '#/components/responses/Problem'
+  /access/review:
+    get:
+      operationId: getAccessReview
+      tags: [Access]
+      summary: What the caller may do on this board.
+      description: >-
+        The one answer a client asks rather than deciding: whether a policy is
+        on, whether the caller is an admin and may manage the policy, and for
+        every team they may see, their role there and the verbs they hold on
+        its Team view (`team`), its Backlog (`backlog`) and its Strategy cards
+        with everything under them (`strategy`). With no policy every team
+        shows both verbs everywhere. The server enforces the same rules on
+        every read, write and watch frame; this is for drawing controls.
+      responses:
+        '200':
+          description: The caller's rights.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessReview'
+        default:
+          $ref: '#/components/responses/Problem'
   /openapi.json:
     get:
       operationId: getOpenAPI
@@ -1434,7 +1507,9 @@ components:
             The rule that refused, for a program to branch on. For a rule of the
             board it is that rule's own name.
           enum:
+            - accessLockout
             - accessUndecided
+            - accessUnsupported
             - alreadyFinished
             - alreadyInWork
             - authorizationExpired
@@ -1465,6 +1540,7 @@ components:
             - invalidBody
             - invalidDay
             - invalidParameter
+            - invalidPolicy
             - invalidSelector
             - invalidStage
             - nameTaken
@@ -1496,6 +1572,7 @@ components:
             - pointsRequired
             - reviewCardLink
             - setupRequired
+            - signInRefused
             - somebodysCard
             - storeLost
             - subtaskDepth
@@ -2166,6 +2243,205 @@ components:
           enum: [Board]
         metadata:
           $ref: '#/components/schemas/BoardMetadata'
+    AccessPolicy:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessPolicy
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      description: The board's access policy as a resource.
+      required: [kind, spec]
+      properties:
+        kind:
+          type: string
+          enum: [AccessPolicy]
+        spec:
+          $ref: '#/components/schemas/AccessPolicySpec'
+    AccessPolicySpec:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessPolicySpec
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      description: >-
+        The policy. Off (`enabled: false`), the board is open to everyone the
+        forge lets read it; on, nothing is allowed unless a rule allows it,
+        and rules only add.
+      required: [enabled, signIn, admins, roles, teams]
+      properties:
+        enabled:
+          type: boolean
+        signIn:
+          $ref: '#/components/schemas/AccessSignIn'
+        admins:
+          type: array
+          description: Logins that may do everything, the policy included.
+          items:
+            type: string
+        roles:
+          type: array
+          description: >-
+            Named rule sets a team binds its members to. Built-in roles come
+            back marked and are ignored on write.
+          items:
+            $ref: '#/components/schemas/AccessRole'
+        teams:
+          type: array
+          description: Every team's entry; the empty team is the no-team group.
+          items:
+            $ref: '#/components/schemas/AccessTeam'
+    AccessSignIn:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessSignIn
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      description: >-
+        Restricted, only these logins, the admins and the teams' members sign
+        in; otherwise everyone the forge lets read the board.
+      required: [restricted, logins]
+      properties:
+        restricted:
+          type: boolean
+        logins:
+          type: array
+          items:
+            type: string
+    AccessRole:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessRole
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      required: [name, rules]
+      properties:
+        name:
+          type: string
+        builtin:
+          type: boolean
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessRule'
+    AccessRule:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessRule
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      description: >-
+        Verbs (`view`, `edit`, `*`) on resources (`team`, `backlog`,
+        `strategy`, `*`). Edit implies view.
+      required: [resources, verbs]
+      properties:
+        resources:
+          type: array
+          items:
+            type: string
+        verbs:
+          type: array
+          items:
+            type: string
+    AccessTeam:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessTeam
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      required: [team, visibility, members]
+      properties:
+        team:
+          type: string
+        visibility:
+          type: string
+          description: public (everyone signed in views it) or private (members and admins only).
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessBinding'
+    AccessBinding:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessBinding
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      required: [login, role]
+      properties:
+        login:
+          type: string
+        role:
+          type: string
+    AccessReview:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessReview
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      required: [kind, status]
+      properties:
+        kind:
+          type: string
+          enum: [AccessReview]
+        status:
+          $ref: '#/components/schemas/AccessReviewStatus'
+    AccessReviewStatus:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessReviewStatus
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      required: [enabled, admin, manage, teams]
+      properties:
+        login:
+          type: string
+        enabled:
+          type: boolean
+        admin:
+          type: boolean
+        manage:
+          type: boolean
+          description: The caller may read and write the policy.
+        teams:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessTeamReview'
+    AccessTeamReview:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessTeamReview
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      required: [team, visibility, verbs]
+      properties:
+        team:
+          type: string
+        visibility:
+          type: string
+        role:
+          type: string
+          description: The caller's role in the team, when they are a member.
+        verbs:
+          $ref: '#/components/schemas/AccessVerbs'
+    AccessVerbs:
+      type: object
+      additionalProperties: false
+      x-go-type: apiserver.AccessVerbs
+      x-go-type-import:
+        path: github.com/aenix-io/aeman/pkg/apiserver
+      required: [team, backlog, strategy]
+      properties:
+        team:
+          type: array
+          items:
+            type: string
+        backlog:
+          type: array
+          items:
+            type: string
+        strategy:
+          type: array
+          items:
+            type: string
     CustomerRef:
       type: object
       additionalProperties: false

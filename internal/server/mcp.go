@@ -118,6 +118,10 @@ func (s *Server) injectRights(next mcp.MethodHandler) mcp.MethodHandler {
 				if err != nil {
 					return nil, fmt.Errorf("access could not be decided: %w", err)
 				}
+				rights = rights.as(login)
+				if err := s.signInGate(ctx, rights); err != nil {
+					return nil, err
+				}
 				ctx = withRights(ctx, rights)
 			}
 		}

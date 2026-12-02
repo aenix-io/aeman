@@ -51,6 +51,8 @@ import {
 } from "../removal";
 import { makeCardPlacements, type CardPlacements } from "../placements";
 import { RemoveChoiceDialog } from "./RemoveChoiceDialog";
+import { mayCard, mayTeam } from "../access";
+import { useAccess } from "../accessContext";
 
 interface TeamBoardProps {
   board: Board;
@@ -342,6 +344,14 @@ export function TeamBoard({
         : roster,
     [teamFilter, roster],
   );
+  // What the board's access policy lets the visitor do here (access.ts):
+  // a team whose Team view they may not edit offers no add box and no
+  // carry-over, and a card they may not edit does not drag.
+  const access = useAccess();
+  const sprintTeams = useMemo(
+    () => pickerTeams.filter((t) => mayTeam(access, t, "team", "edit")),
+    [pickerTeams, access],
+  );
 
   // A day that ENDED offers nothing to add: a card created there would land
   // on TODAY's board, which is not what the person looking at that day means.
@@ -357,16 +367,18 @@ export function TeamBoard({
   // The teams a create may still name here — what the picker offers, so a
   // pick cannot land on a create the server refuses.
   const addTeams = useMemo(
-    () => pickerTeams.filter((t) => !dayOverFor(t || null)),
-    [pickerTeams, dayOverFor],
+    () => sprintTeams.filter((t) => !dayOverFor(t || null)),
+    [sprintTeams, dayOverFor],
   );
   // Nothing anywhere can be added to when every team on screen has settled.
   const holdsRecords =
-    forcedTeam === undefined ? addTeams.length === 0 : dayOverFor(forcedTeam);
+    forcedTeam === undefined
+      ? addTeams.length === 0
+      : dayOverFor(forcedTeam) || !mayTeam(access, forcedTeam ?? "", "team", "edit");
 
   // "No team" is offered only when the no-team group is actually displayed
   // on the board — a card created into a hidden group would just vanish.
-  const pickerNoTeam = (teamFilter ?? roster).includes("");
+  const pickerNoTeam = (teamFilter ?? roster).includes("") && mayTeam(access, "", "team", "edit");
 
   // People to offer when reassigning a card: the BOARD's member roster plus
   // everyone seen on a card. Cards alone are not enough — in a team-filtered
@@ -2062,7 +2074,15 @@ export function TeamBoard({
           }
           onCollapse={() => (groupByParent ? setExpandedPlans(new Set()) : setExpandedSubs(new Set()))}
         />
-        <div className="sprint-wrap" ref={sprintRef}>
+        <div
+          className="sprint-wrap"
+          ref={sprintRef}
+          hidden={
+            teamFilter?.length === 1
+              ? !mayTeam(access, teamFilter[0], "team", "edit")
+              : sprintTeams.length === 0 && !pickerNoTeam
+          }
+        >
           <button
             type="button"
             className="btn sprint-btn"
@@ -2079,7 +2099,7 @@ export function TeamBoard({
           </button>
           {teamFilter?.length !== 1 && sprintMenuOpen && (
             <div className="card-stage-menu sprint-menu">
-              {pickerTeams.map((t) => (
+              {sprintTeams.map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -2106,7 +2126,7 @@ export function TeamBoard({
 
       <SortableBoard<TeamMeta>
         groups={groups}
-        isRecord={(c) => !!c.asOf}
+        isRecord={(c) => !!c.asOf || !mayCard(access, c, "edit", board.cards)}
         onDrop={groupByParent ? handleGroupedDrop : handleDrop}
         onGroupDrop={groupByParent ? handleGroupedJoin : handleGroup}
         onHoverCard={setGroupHover}

@@ -52,6 +52,10 @@ const (
 	PathProjectBoard
 	PathUser
 	PathCustomer
+	// PathAccessPolicy is access/policy.yaml and PathAccessTeam a team's
+	// access/teams/<id>.yaml (docs/design/access.md), primary only.
+	PathAccessPolicy
+	PathAccessTeam
 )
 
 // CustomerPath is customers/<id>.yaml — one entry of the board's customer
@@ -128,6 +132,10 @@ func ParsePath(p string) (PathKind, []string) {
 	case len(parts) == 2 && parts[0] == "customers":
 		if id, ok := strip(parts[1], ".yaml"); ok {
 			return PathCustomer, []string{id}
+		}
+	case len(parts) > 1 && parts[0] == "access":
+		if kind, ids, ok := parseAccessPath(parts); ok {
+			return kind, ids
 		}
 	case len(parts) == 2 && parts[0] == "users":
 		if login, ok := strip(parts[1], ".yaml"); ok {

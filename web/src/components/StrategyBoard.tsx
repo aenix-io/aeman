@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { FoldControls } from "./FoldControls";
 import {
   DndContext,
@@ -94,6 +94,8 @@ import { displayName, type Avatars, type Names } from "../users";
 import { clickOn, selectedByOf, type PresenceMap } from "../presence";
 import { Avatar } from "./Avatar";
 import { AddCard } from "./AddCard";
+import { mayCard, mayTeam, NOT_YOURS } from "../access";
+import { useAccess } from "../accessContext";
 import { INDENT_PX, OwnerCell, ROW_PX, StatusPill, TreeTitle } from "./PlanTree";
 import { KindIcon } from "./KindIcon";
 import { OwnerPicker } from "./OwnerPicker";
@@ -256,6 +258,8 @@ interface RowProps {
    *  task stands inside its area (board.Index.Split). */
   split?: boolean;
   rowRef: (el: HTMLDivElement | null) => void;
+  /** The visitor may not edit the card (access.ts): it does not drag. */
+  locked?: boolean;
 }
 
 /** StrategyRow is one line of the table: draggable, and the row's own
@@ -263,10 +267,10 @@ interface RowProps {
  *  worth of hit area, the kind by its pictogram. While a drag runs the rows
  *  stay where they are — the dragged rows dimmed in place — and where it
  *  would land is a mark over the row (strategy.dropMark). */
-function StrategyRow({ row, today, open, focus, ghost, forbid, mark, dragging, onToggle, onPress, selectedBy, avatars, names, onAdd, onRemove, owner, onStatus, menuOpen, split, rowRef }: RowProps) {
+function StrategyRow({ row, today, open, focus, ghost, forbid, mark, dragging, onToggle, onPress, selectedBy, avatars, names, onAdd, onRemove, owner, onStatus, menuOpen, split, rowRef, locked = false }: RowProps) {
   const card = row.node.card;
   const id = card.itemId;
-  const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({ id });
+  const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({ id, disabled: locked });
   const cls = [
     "strategy-row",
     focus ? "strategy-row-focus" : "",
@@ -532,6 +536,11 @@ export function StrategyBoard({
   const [hover, setHover] = useState<Hover | null>(null);
   const justDropped = useRef(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  // What the board's access policy lets the visitor do here (access.ts, the
+  // server's review): a card they may not edit offers no add, ×, status
+  // menu or owner menu, and does not drag.
+  const access = useAccess();
+  const canEdit = useCallback((c: CardModel) => mayCard(access, c, "edit", board.cards), [access, board.cards]);
   // The tree's rows as they stand during the drag, in the list's content
   // frame (strategy.boxesInContent) — what every reading of the drag is made
   // against (strategy.dropTargetAt). Nothing the drag draws moves a row, so
@@ -874,7 +883,8 @@ export function StrategyBoard({
           avatars={avatars}
           names={names}
           onPick={(o) => ownPlan(card, o)}
-          title={`Who carries «${card.title}» out, and who answers for it`}
+          disabled={!canEdit(card)}
+          title={canEdit(card) ? `Who carries «${card.title}» out, and who answers for it` : NOT_YOURS}
         >
           <OwnerCell owner={shown.owner} from={shown.from} avatars={avatars} names={names} />
         </OwnerPicker>
@@ -900,7 +910,8 @@ export function StrategyBoard({
         avatars={avatars}
         names={names}
         onPick={(o) => own(card, o)}
-        title={`Whose is «${card.title}»`}
+        disabled={!canEdit(card)}
+        title={canEdit(card) ? `Whose is «${card.title}»` : NOT_YOURS}
       >
         {cell}
       </OwnerPicker>
@@ -1029,7 +1040,9 @@ export function StrategyBoard({
   // what it makes appears at this depth.
   const rootLevels: CardType[] = ["goal", "initiative", "epic"];
   const rootInitial: CardType = rootLevels.includes(depth.from as CardType) ? (depth.from as CardType) : "goal";
-  const addRoot = (
+  // A new root plan item is born with no team: it is the no-team group's
+  // Strategy the visitor must be able to edit.
+  const addRoot = !mayTeam(access, "", "strategy", "edit") ? null : (
     <div className="strategy-row strategy-row-form strategy-row-addroot" style={{ minHeight: ROW_PX }}>
       <AddCard
         placeholder="Add a goal, an initiative or an epic…"
@@ -1177,13 +1190,18 @@ export function StrategyBoard({
                       selectedBy={selectedByOf(presence, card, foldedMarks, me)}
                       avatars={avatars}
                       names={names}
-                      onAdd={kids.length > 0 ? () => setAddingUnder(addingUnder === card.itemId ? null : card.itemId) : null}
-                      onRemove={planning ? () => setRemoveChoice(card) : null}
+                      onAdd={kids.length > 0 && canEdit(card) ? () => setAddingUnder(addingUnder === card.itemId ? null : card.itemId) : null}
+                      onRemove={planning && canEdit(card) ? () => setRemoveChoice(card) : null}
                       owner={ownerCell(card, r.node.kind)}
-                      onStatus={(badge) => {
-                        statusAnchor.current = badge;
-                        setStatusFor(card);
-                      }}
+                      onStatus={
+                        canEdit(card)
+                          ? (badge) => {
+                              statusAnchor.current = badge;
+                              setStatusFor(card);
+                            }
+                          : null
+                      }
+                      locked={!canEdit(card)}
                       menuOpen={statusFor?.itemId === card.itemId}
                       split={r.node.kind === "epic" && split.has(card.itemId)}
                       rowRef={(el) => {

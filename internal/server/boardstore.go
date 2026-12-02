@@ -66,12 +66,12 @@ const watchBuffer = 256
 // ones the subscriber can read (Index.HierarchyStatusAs) — what their
 // listing, built on their visible board, says. A subscriber who reads
 // everything is sent the resource as built.
-func (sub *subscription) seen(res apiserver.Card, ix *board.Index) apiserver.Card {
+func (sub *subscription) seen(res apiserver.Card, ix *board.Index, p *board.Policy) apiserver.Card {
 	if sub.rights == nil {
 		return res
 	}
 	find := ix.Find
-	readable := func(c board.Card) bool { return sub.rights.canRead(c.Domain) }
+	readable := sub.rights.seer(p, ix)
 	if res.Status.Hierarchy != nil {
 		if c, ok := find(res.Metadata.UID); ok {
 			st, done, total := ix.HierarchyStatusAs(c, readable)
@@ -100,7 +100,7 @@ func (sub *subscription) seen(res apiserver.Card, ix *board.Index) apiserver.Car
 	}
 	can := func(uid string) bool {
 		c, ok := find(uid)
-		return !ok || sub.rights.canRead(c.Domain)
+		return !ok || readable(c)
 	}
 	hidden := false
 	for _, l := range res.Status.Lineage {
@@ -244,7 +244,7 @@ func (sub *subscription) view(b board.Board) board.Board {
 	if sub.rights == nil {
 		return b
 	}
-	return board.Visible(b, sub.rights.primary, sub.rights.readable)
+	return board.VisibleTo(b, sub.rights.primary, sub.rights.readable, sub.rights.login)
 }
 
 // send marshals and delivers one frame. A subscriber too slow to take it is
@@ -790,21 +790,22 @@ func (e *boardEntry) cardChanged(origin string, c board.Card, verb string) {
 		}
 		// A DELETED is never swallowed as the author's echo: the card is gone,
 		// and a frame sent mid-action may have told them otherwise.
-		if sub.rights.canRead(c.Domain) && (verb == "DELETED" || !mine(origin, sub.clientID)) {
+		sees := sub.cardSeer(e.board.Access, index)
+		if sees(c) && (verb == "DELETED" || !mine(origin, sub.clientID)) {
 			if !built {
 				res, built = buildCard(e.board, index(), c), true
 			}
-			sub.send(watchFrame{Type: verb, Kind: "Card", Object: sub.seen(res, index())})
+			sub.send(watchFrame{Type: verb, Kind: "Card", Object: sub.seen(res, index(), e.board.Access)})
 		}
 		for i := range ancestors {
 			a := ancestorAt(i)
-			if !a.ok || !sub.rights.canRead(a.card.Domain) {
+			if !a.ok || !sees(a.card) {
 				continue
 			}
 			if !a.built {
 				a.res, a.built = buildCard(e.board, index(), a.card), true
 			}
-			sub.send(watchFrame{Type: "MODIFIED", Kind: "Card", Object: sub.seen(a.res, index())})
+			sub.send(watchFrame{Type: "MODIFIED", Kind: "Card", Object: sub.seen(a.res, index(), e.board.Access)})
 		}
 	}
 	if !scoped {
@@ -861,9 +862,9 @@ func (e *boardEntry) flushMembers() {
 			}
 			switch {
 			case !sub.members[c.ItemID]:
-				sub.send(watchFrame{Type: "ADDED", Kind: "Card", Object: sub.seen(buildCard(e.board, ix, c), ix)})
+				sub.send(watchFrame{Type: "ADDED", Kind: "Card", Object: sub.seen(buildCard(e.board, ix, c), ix, e.board.Access)})
 			case touched:
-				sub.send(watchFrame{Type: "MODIFIED", Kind: "Card", Object: sub.seen(buildCard(e.board, ix, c), ix)})
+				sub.send(watchFrame{Type: "MODIFIED", Kind: "Card", Object: sub.seen(buildCard(e.board, ix, c), ix, e.board.Access)})
 			}
 		}
 		for id := range sub.members {
@@ -883,8 +884,8 @@ func (e *boardEntry) flushMembers() {
 				continue
 			}
 			obj := tombstone(id)
-			if onBoard {
-				obj = sub.seen(buildCard(e.board, ix, c), ix)
+			if onBoard && sub.rights.seer(e.board.Access, ix)(c) {
+				obj = sub.seen(buildCard(e.board, ix, c), ix, e.board.Access)
 			}
 			sub.send(watchFrame{Type: "DELETED", Kind: "Card", Object: obj})
 		}
@@ -915,7 +916,7 @@ func (e *boardEntry) reevaluate(origin string) {
 		for _, c := range apiserver.FilterCards(sub.view(e.board), *sub.sel) {
 			now[c.ItemID] = true
 			if !sub.members[c.ItemID] && !suppressed {
-				sub.send(watchFrame{Type: "ADDED", Kind: "Card", Object: sub.seen(buildCard(e.board, ix, c), ix)})
+				sub.send(watchFrame{Type: "ADDED", Kind: "Card", Object: sub.seen(buildCard(e.board, ix, c), ix, e.board.Access)})
 			}
 		}
 		for id := range sub.members {
@@ -923,8 +924,8 @@ func (e *boardEntry) reevaluate(origin string) {
 				continue
 			}
 			obj := tombstone(id)
-			if c, ok := ix.Find(id); ok {
-				obj = sub.seen(buildCard(e.board, ix, c), ix)
+			if c, ok := ix.Find(id); ok && sub.rights.seer(e.board.Access, ix)(c) {
+				obj = sub.seen(buildCard(e.board, ix, c), ix, e.board.Access)
 			}
 			sub.send(watchFrame{Type: "DELETED", Kind: "Card", Object: obj})
 		}
@@ -957,7 +958,7 @@ func (e *boardEntry) sprintChanged(origin, team string) {
 	res := apiserver.SprintResourceOf(e.board, team)
 	teamDomain := e.board.Domains[st.ItemID]
 	for sub := range e.watchers {
-		if !sub.resources["sprints"] || (origin != "" && sub.clientID == origin) || !sub.rights.canRead(teamDomain) {
+		if !sub.resources["sprints"] || (origin != "" && sub.clientID == origin) || !sub.rights.canRead(teamDomain) || !sub.rights.seesTeam(e.board.Access, team) {
 			continue
 		}
 		sub.send(watchFrame{Type: "MODIFIED", Kind: "Sprint", Object: res})
@@ -1007,7 +1008,7 @@ func (e *boardEntry) presenceFor(sub *subscription, entry presenceEntry) presenc
 	if entry.Card == "" || sub.rights == nil {
 		return entry
 	}
-	if c, ok := board.Find(e.board, entry.Card); ok && !sub.rights.canRead(c.Domain) {
+	if c, ok := board.Find(e.board, entry.Card); ok && !sub.cardSeer(e.board.Access, func() *board.Index { return board.NewIndex(e.board) })(c) {
 		return presenceEntry{Login: entry.Login, Client: entry.Client}
 	}
 	return entry
@@ -1376,6 +1377,12 @@ func (b *storeBackend) installLocked(e *boardEntry, fresh board.Board) {
 	// as a diff: a refused write rolls back on every open board at once.
 	hadOld := e.loaded || !e.loadedAt.IsZero()
 	fresh = e.applyRecent(fresh)
+	// A policy that changed under the watchers (another replica's write,
+	// a commit pushed by hand) changes what each of them may see in ways
+	// no frame expresses: every watch ends and re-lists (docs/design/access.md).
+	if hadOld && !samePolicy(old.Access, fresh.Access) {
+		e.resyncAll()
+	}
 	e.board = fresh
 	// Replay the write-behind queue on top (the in-flight op first): these
 	// changes are live in the cache but not confirmed by GitHub yet, so a
@@ -1801,9 +1808,16 @@ func (e *boardEntry) noteFanout(d time.Duration) {
 
 // rightsKey names a projection of the board: two subscriptions with the same
 // key see the same board and can share one built frame.
-func rightsKey(r *domainRights) string {
+func rightsKey(r *domainRights) string { return rightsKeyOn(r, nil) }
+
+// rightsKeyOn is rightsKey on a board with a policy, where what one sees
+// depends on who they are too: the login joins the key.
+func rightsKeyOn(r *domainRights, p *board.Policy) string {
 	if r == nil {
 		return ""
+	}
+	if p != nil {
+		return rightsKey(r) + "\x00as\x00" + r.login
 	}
 	names := make([]string, 0, len(r.read))
 	for d := range r.read {
@@ -1893,7 +1907,7 @@ func (e *boardEntry) claimFanout(due *bool) ([]*watcherGroup, func(login string)
 	byKey := map[string]*watcherGroup{}
 	var order []*watcherGroup
 	for sub := range e.watchers {
-		key := rightsKey(sub.rights)
+		key := rightsKeyOn(sub.rights, e.board.Access)
 		g, ok := byKey[key]
 		if !ok {
 			g = &watcherGroup{board: detached(sub.view(e.board))}
@@ -2513,6 +2527,10 @@ func (b *storeBackend) SetTeam(ctx context.Context, bd board.Board, card board.C
 			delete(bd.SprintStates, old)
 			bd.SprintStates[team] = st
 			bd.TeamOrder = renameInList(bd.TeamOrder, old, team)
+			// The access policy names teams by name in memory (by id on
+			// disk): its entry follows the rename, or a private team would
+			// read as public until the next reload.
+			bd.Access = bd.Access.RenameTeam(old, team)
 		}
 		e := b.store.entry(storeKey(bd.Board))
 		e.mu.Lock()

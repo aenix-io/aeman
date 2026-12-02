@@ -709,6 +709,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The board's access policy, whole.
+         * @description Who may sign in, the admins, the roles (the built-in `viewer` and `editor` marked `builtin`) and every team's visibility and members, a team with no entry public with nobody bound. Read by the admins; while no policy is on, by anyone who may write the board's primary repository, who may turn it on. Anyone else is 403 `forbidden`.
+         */
+        get: operations["getAccess"];
+        /**
+         * Replace the board's access policy, as one commit.
+         * @description The whole policy at once; `enabled: false` removes it and the board is open again. Who may write it is who may read it. A role, resource, verb or visibility the model does not have, a binding to an undefined role or a login bound twice is 422 `invalidPolicy`; a team the board does not declare 422 `teamNotFound`; a policy that leaves the caller out of the admins 422 `accessLockout`. A change ends every open watch with a 410, so each client re-lists under the new rules.
+         */
+        put: operations["setAccess"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/access/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the caller may do on this board.
+         * @description The one answer a client asks rather than deciding: whether a policy is on, whether the caller is an admin and may manage the policy, and for every team they may see, their role there and the verbs they hold on its Team view (`team`), its Backlog (`backlog`) and its Strategy cards with everything under them (`strategy`). With no policy every team shows both verbs everywhere. The server enforces the same rules on every read, write and watch frame; this is for drawing controls.
+         */
+        get: operations["getAccessReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/openapi.json": {
         parameters: {
             query?: never;
@@ -744,7 +788,7 @@ export interface components {
              * @description The rule that refused, for a program to branch on. For a rule of the board it is that rule's own name.
              * @enum {string}
              */
-            code: "accessUndecided" | "alreadyFinished" | "alreadyInWork" | "authorizationExpired" | "backwardsDefer" | "badCapacity" | "badDay" | "bodyTooLarge" | "capacityRequired" | "cardNotFound" | "cardNotOnBoard" | "crossDomain" | "crossSiteBlocked" | "customerExists" | "customerName" | "customerNotFound" | "dayIsARecord" | "dependenciesUnsupported" | "dependencyCycle" | "dependencyTarget" | "descriptionTooLong" | "emptyNote" | "emptyTitle" | "endBeforeStart" | "forbidden" | "gestureNotOffered" | "historyTruncated" | "invalidAsOf" | "invalidBody" | "invalidDay" | "invalidParameter" | "invalidSelector" | "invalidStage" | "nameTaken" | "nobodyToTake" | "noEarlierSprint" | "noHistory" | "noPlaceOfItsOwn" | "noReviewer" | "noRoom" | "noSuchView" | "notATarget" | "notAuthenticated" | "notFinished" | "notInWork" | "notOnThisBoard" | "notUnderAnEpic" | "notYoursToRefuse" | "notYoursToRemove" | "noteNotFound" | "noteTooLong" | "openSubtasks" | "ownerFollowsLink" | "ownerNeedsTeam" | "ownerIsThePlans" | "ownershipUnsupported" | "parentLevel" | "parentNotFound" | "planningCard" | "pointsRequired" | "reviewCardLink" | "setupRequired" | "somebodysCard" | "storeLost" | "subtaskDepth" | "teamExists" | "teamInUse" | "takeIntoWork" | "teamNotFound" | "titleTooLong" | "tooManyCards" | "twoPlaces" | "unknownDomain" | "unknownIntent" | "unknownRoute" | "unknownSize" | "unknownStage" | "unknownType" | "unknownZone" | "upstreamFailed" | "viewNeedsField";
+            code: "accessLockout" | "accessUndecided" | "accessUnsupported" | "alreadyFinished" | "alreadyInWork" | "authorizationExpired" | "backwardsDefer" | "badCapacity" | "badDay" | "bodyTooLarge" | "capacityRequired" | "cardNotFound" | "cardNotOnBoard" | "crossDomain" | "crossSiteBlocked" | "customerExists" | "customerName" | "customerNotFound" | "dayIsARecord" | "dependenciesUnsupported" | "dependencyCycle" | "dependencyTarget" | "descriptionTooLong" | "emptyNote" | "emptyTitle" | "endBeforeStart" | "forbidden" | "gestureNotOffered" | "historyTruncated" | "invalidAsOf" | "invalidBody" | "invalidDay" | "invalidParameter" | "invalidPolicy" | "invalidSelector" | "invalidStage" | "nameTaken" | "nobodyToTake" | "noEarlierSprint" | "noHistory" | "noPlaceOfItsOwn" | "noReviewer" | "noRoom" | "noSuchView" | "notATarget" | "notAuthenticated" | "notFinished" | "notInWork" | "notOnThisBoard" | "notUnderAnEpic" | "notYoursToRefuse" | "notYoursToRemove" | "noteNotFound" | "noteTooLong" | "openSubtasks" | "ownerFollowsLink" | "ownerNeedsTeam" | "ownerIsThePlans" | "ownershipUnsupported" | "parentLevel" | "parentNotFound" | "planningCard" | "pointsRequired" | "reviewCardLink" | "setupRequired" | "signInRefused" | "somebodysCard" | "storeLost" | "subtaskDepth" | "teamExists" | "teamInUse" | "takeIntoWork" | "teamNotFound" | "titleTooLong" | "tooManyCards" | "twoPlaces" | "unknownDomain" | "unknownIntent" | "unknownRoute" | "unknownSize" | "unknownStage" | "unknownType" | "unknownZone" | "upstreamFailed" | "viewNeedsField";
             /** @description Where the person can go to fix the refusal — installing the board's app — for a client to offer as a button. */
             actionUrl?: string;
         };
@@ -971,6 +1015,73 @@ export interface components {
             /** @enum {string} */
             kind: "Board";
             metadata: components["schemas"]["BoardMetadata"];
+        };
+        /** @description The board's access policy as a resource. */
+        AccessPolicy: {
+            /** @enum {string} */
+            kind: "AccessPolicy";
+            spec: components["schemas"]["AccessPolicySpec"];
+        };
+        /** @description The policy. Off (`enabled: false`), the board is open to everyone the forge lets read it; on, nothing is allowed unless a rule allows it, and rules only add. */
+        AccessPolicySpec: {
+            enabled: boolean;
+            signIn: components["schemas"]["AccessSignIn"];
+            /** @description Logins that may do everything, the policy included. */
+            admins: string[];
+            /** @description Named rule sets a team binds its members to. Built-in roles come back marked and are ignored on write. */
+            roles: components["schemas"]["AccessRole"][];
+            /** @description Every team's entry; the empty team is the no-team group. */
+            teams: components["schemas"]["AccessTeam"][];
+        };
+        /** @description Restricted, only these logins, the admins and the teams' members sign in; otherwise everyone the forge lets read the board. */
+        AccessSignIn: {
+            restricted: boolean;
+            logins: string[];
+        };
+        AccessRole: {
+            name: string;
+            builtin?: boolean;
+            rules: components["schemas"]["AccessRule"][];
+        };
+        /** @description Verbs (`view`, `edit`, `*`) on resources (`team`, `backlog`, `strategy`, `*`). Edit implies view. */
+        AccessRule: {
+            resources: string[];
+            verbs: string[];
+        };
+        AccessTeam: {
+            team: string;
+            /** @description public (everyone signed in views it) or private (members and admins only). */
+            visibility: string;
+            members: components["schemas"]["AccessBinding"][];
+        };
+        AccessBinding: {
+            login: string;
+            role: string;
+        };
+        AccessReview: {
+            /** @enum {string} */
+            kind: "AccessReview";
+            status: components["schemas"]["AccessReviewStatus"];
+        };
+        AccessReviewStatus: {
+            login?: string;
+            enabled: boolean;
+            admin: boolean;
+            /** @description The caller may read and write the policy. */
+            manage: boolean;
+            teams: components["schemas"]["AccessTeamReview"][];
+        };
+        AccessTeamReview: {
+            team: string;
+            visibility: string;
+            /** @description The caller's role in the team, when they are a member. */
+            role?: string;
+            verbs: components["schemas"]["AccessVerbs"];
+        };
+        AccessVerbs: {
+            team: string[];
+            backlog: string[];
+            strategy: string[];
         };
         CustomerRef: {
             id: string;
@@ -2673,6 +2784,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessPolicySpec"];
+            };
+        };
+        responses: {
+            /** @description The policy as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAccessReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's rights. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessReview"];
+                };
             };
             default: components["responses"]["Problem"];
         };

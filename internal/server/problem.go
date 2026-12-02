@@ -66,6 +66,11 @@ var sentinels = []struct {
 	// the card, they are the wrong person to be doing this to it.
 	{boardservice.ErrNotYoursToRefuse, http.StatusForbidden, "notYoursToRefuse"},
 	{boardservice.ErrNotYoursToRemove, http.StatusForbidden, "notYoursToRemove"},
+	// The board's access policy (docs/design/access.md).
+	{boardservice.ErrSignInRefused, http.StatusForbidden, "signInRefused"},
+	{boardservice.ErrAccessLockout, http.StatusUnprocessableEntity, "accessLockout"},
+	{board.ErrInvalidPolicy, http.StatusUnprocessableEntity, "invalidPolicy"},
+	{boardservice.ErrAccessUnsupported, http.StatusNotImplemented, "accessUnsupported"},
 
 	{gitstore.ErrUnknownDomain, http.StatusBadRequest, "unknownDomain"},
 

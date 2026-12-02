@@ -49,6 +49,8 @@ import { currentSprint, previousSprint } from "../sprint";
 import { todayIso } from "../date";
 import type { Avatars, Names } from "../users";
 import { AddCard } from "./AddCard";
+import { mayCard, mayTake, NOT_YOURS, teamsMay } from "../access";
+import { useAccess } from "../accessContext";
 import type { OrderArg } from "../cardorder";
 import { PresenceMarks } from "./Card";
 import { clickOn, selectedByOf, type PresenceMap } from "../presence";
@@ -178,6 +180,14 @@ export function BacklogBoard({
 }: BacklogBoardProps) {
   const today = todayIso();
   const teams = useMemo(() => shownTeams(teamFilter, roster), [teamFilter, roster]);
+  // What the board's access policy lets the visitor do here (access.ts, the
+  // server's review): add only to backlogs they may edit, and touch only the
+  // cards they may edit — a refused card neither drags nor offers its menus.
+  const access = useAccess();
+  const addTeams = useMemo(() => teamsMay(access, teams, "backlog", "edit"), [access, teams]);
+  const canEdit = useCallback((c: CardModel) => mayCard(access, c, "edit", board.cards), [access, board.cards]);
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
   // The Customer filter by effective customers — the server's rule for the
   // listing and the watch (O11), applied to what the board holds.
   const { kept, keep } = useKeptCreated(customerFilter.join(","));
@@ -402,6 +412,9 @@ export function BacklogBoard({
         if (!p.moved && Math.abs(ev.clientX - p.x) < DRAG_SLOP && Math.abs(ev.clientY - p.y) < DRAG_SLOP) {
           return;
         }
+        if (!canEditRef.current(p.card)) {
+          return; // a card the visitor may not edit stays put: a press is a click
+        }
         p.moved = true;
         setCarried(p.card);
         setOver(dropSpot(ev.clientX, ev.clientY, p.card.itemId));
@@ -523,6 +536,9 @@ export function BacklogBoard({
         if (!moved && Math.abs(ev.clientX - start.x) < DRAG_SLOP && Math.abs(ev.clientY - start.y) < DRAG_SLOP) {
           return;
         }
+        if (!moving.every((c) => canEditRef.current(c))) {
+          return; // a run moves whole or not at all
+        }
         moved = true;
         setPlanCarry({ cards: moving, title });
         setPlanOver(dropTarget(ev.clientX, ev.clientY, away));
@@ -633,7 +649,10 @@ export function BacklogBoard({
     [list, teams, provider, addCard, reorderCards, onError, customerFilter, keep, noEpicAt],
   );
   const gap = (at: number, empty = false) => {
-    const { box, epic } = insertSpot(list, at, teams);
+    if (addTeams.length === 0) {
+      return null; // no backlog on screen the visitor may add to
+    }
+    const { box, epic } = insertSpot(list, at, addTeams);
     return (
       <InsertGap
         key={`gap-${at}`}
@@ -731,11 +750,14 @@ export function BacklogBoard({
       avatars={avatars}
       names={names}
       onPick={(o) => own(c, o)}
+      disabled={!canEdit(c)}
       className="backlog-row-badge"
       title={
-        c.reviewOf
-          ? `Who reviews «${c.title}»`
-          : `Whose «${c.title}» is: a team keeps it in the backlog, a person takes it into work`
+        !canEdit(c)
+          ? NOT_YOURS
+          : c.reviewOf
+            ? `Who reviews «${c.title}»`
+            : `Whose «${c.title}» is: a team keeps it in the backlog, a person takes it into work`
       }
     >
       <OwnerBadge owner={ownerOf(c)} avatars={avatars} names={names} label={false} />
@@ -816,7 +838,7 @@ export function BacklogBoard({
                       avatars={avatars}
                       names={names}
                       onPointerDown={beginDrag(c)}
-                      onRemove={() => remove(c)}
+                      onRemove={canEdit(c) ? () => remove(c) : undefined}
                       onOpenParent={openParent}
                       owner={
                         counterpart(c) ? (
@@ -831,7 +853,7 @@ export function BacklogBoard({
                           ownerControls(c)
                         )
                       }
-                      onTake={c.assignees.length === 0 ? () => setTaking(c) : undefined}
+                      onTake={c.assignees.length === 0 && mayTake(access, c, board.cards) ? () => setTaking(c) : undefined}
                     />
                     {!carried && gap(i + 1)}
                   </div>
@@ -862,7 +884,7 @@ export function BacklogBoard({
                   avatars={avatars}
                   names={names}
                   onPointerDown={beginPlanDrag([c], clickCard(c), c.title)}
-                  onRemove={() => remove(c)}
+                  onRemove={canEdit(c) ? () => remove(c) : undefined}
                   onOpenParent={openParent}
                   owner={
                     counterpart(c) ? (
@@ -874,7 +896,7 @@ export function BacklogBoard({
                       ownerControls(c)
                     )
                   }
-                  onTake={c.assignees.length === 0 ? () => setTaking(c) : undefined}
+                  onTake={c.assignees.length === 0 && mayTake(access, c, board.cards) ? () => setTaking(c) : undefined}
                   noChain
                 />
               );
@@ -891,7 +913,8 @@ export function BacklogBoard({
                   {shown.map(({ run, cards }) => {
                     const open = openRuns.has(run.id) || addingRun === run.id;
                     const last = run.cards[run.cards.length - 1];
-                    const spot = insertSpot(list, list.findIndex((c) => c.itemId === last.itemId) + 1, teams);
+                    const spot = insertSpot(list, list.findIndex((c) => c.itemId === last.itemId) + 1, addTeams);
+                    const runEditable = run.cards.every(canEdit);
                     return (
                       <div key={run.id} className="backlog-run">
                         {at(cards[0].itemId)}
@@ -904,7 +927,7 @@ export function BacklogBoard({
                             head={run.head}
                             expanded={open}
                             onToggle={() => toggleRun(run.id)}
-                            onAdd={() => setAddingRun(run.id)}
+                            onAdd={addTeams.length > 0 ? () => setAddingRun(run.id) : undefined}
                             selected={selectedRun === run.id}
                             related={related.has(run.id)}
                             selectedBy={
@@ -919,7 +942,7 @@ export function BacklogBoard({
                             }
                             aside={<ParentChain chain={above(run)} onOpen={openParent} />}
                             trailing={
-                              takeQuestion(run) ? (
+                              takeQuestion(run) && run.cards.every((c) => mayTake(access, c, board.cards)) ? (
                                 <button
                                   type="button"
                                   className="backlog-take-btn"
@@ -939,7 +962,7 @@ export function BacklogBoard({
                                 </button>
                               ) : undefined
                             }
-                            assign={runAssign(run)}
+                            assign={runEditable ? runAssign(run) : undefined}
                             reviewPrefix
                             avatars={avatars}
                             names={names}
@@ -1021,7 +1044,8 @@ interface BacklogRowProps {
   names?: Names;
   owner: React.ReactNode;
   onPointerDown: (e: React.PointerEvent) => void;
-  onRemove: () => void;
+  /** The ×; absent where the visitor may not edit the card (access.ts). */
+  onRemove?: () => void;
   onOpenParent: (uid: string) => void;
   /** Take, while nobody has the card: asks first (TakeDialog). */
   onTake?: () => void;
@@ -1058,17 +1082,19 @@ function BacklogRow({
     >
       <PresenceMarks selectedBy={selectedBy} avatars={avatars} names={names} />
       <span className="card-title backlog-card-title">{card.title}</span>
-      <span className="backlog-row-remove-slot">
-        <button
-          type="button"
-          className="backlog-row-remove"
-          title="Take this off the board"
-          aria-label="Take this off the board"
-          onClick={onRemove}
-        >
-          ×
-        </button>
-      </span>
+      {onRemove && (
+        <span className="backlog-row-remove-slot">
+          <button
+            type="button"
+            className="backlog-row-remove"
+            title="Take this off the board"
+            aria-label="Take this off the board"
+            onClick={onRemove}
+          >
+            ×
+          </button>
+        </span>
+      )}
       {!noChain && <ParentChain chain={parentChain(card)} onOpen={onOpenParent} />}
       <span className="backlog-row-owner">{owner}</span>
       {onTake && (
