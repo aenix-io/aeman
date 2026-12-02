@@ -544,3 +544,34 @@ func TestTheStatusMenuActsOnTheTasksTheReaderCountedOverHTTP(t *testing.T) {
 		t.Fatalf("a uid the gesture cannot reach = %d %s, want 422 notATarget and nothing changed", rec.Code, rec.Body.String())
 	}
 }
+
+// H16 over HTTP: the task's doors mark an empty plan item done (PATCH
+// progress 100) and take the mark off (reopen). The card comes back with
+// the day it was marked and a done roll-up; a plan item with a task under
+// it is refused with 422 planningCard, its tasks answering for it.
+func TestAPlanItemIsMarkedDoneAndReopenedOverHTTP(t *testing.T) {
+	today := board.TodayIso()
+	fake := boardservicetest.New([]board.Card{
+		{ItemID: "g", Title: "goal", Type: board.TypeGoal},
+		{ItemID: "e", Title: "empty epic", Type: board.TypeEpic, Parent: "g"},
+		{ItemID: "w", Title: "work epic", Type: board.TypeEpic, Parent: "g"},
+		{ItemID: "t", Title: "task", Parent: "w", Parked: true},
+	}, nil)
+	srv := apiServer(t, Options{}, fake)
+	srv.apiTokens = func(*http.Request) (string, string, error) { return "tok", "bob", nil }
+
+	rec := do(t, srv, http.MethodPatch, "/api/v1/cards/e", `{"progress":100}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"doneAt":"`+today+`"`) ||
+		!strings.Contains(rec.Body.String(), `"hierarchy":{"status":"done","done":1,"total":1}`) {
+		t.Fatalf("marking the empty epic = %d %s, want 200, doneAt today and a done roll-up", rec.Code, rec.Body.String())
+	}
+	if rec := do(t, srv, http.MethodPatch, "/api/v1/cards/w", `{"progress":100}`); rec.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(rec.Body.String(), "planningCard") {
+		t.Fatalf("marking an epic with a task under it = %d %s, want 422 planningCard", rec.Code, rec.Body.String())
+	}
+	rec = do(t, srv, http.MethodPost, "/api/v1/cards/e/actions/reopen", "")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"doneAt"`) ||
+		!strings.Contains(rec.Body.String(), `"status":"no-items"`) {
+		t.Fatalf("reopening the epic = %d %s, want 200, no doneAt, no items", rec.Code, rec.Body.String())
+	}
+}

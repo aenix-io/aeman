@@ -615,7 +615,7 @@ type CardPatch struct {
 	// Parked `true` parks the task in its team's backlog; `false` takes a parked task that is already in work out of it, and is refused (422 `takeIntoWork`) on one with no date and no sprint — set a date, a sprint or `own` a person instead.
 	Parked *bool `json:"parked,omitempty"`
 
-	// Progress 0..100.
+	// Progress 0..100. On a goal, an initiative or an epic only 100, and only when no task is under it: that marks the plan item done (`status.doneAt`); with a task under it the tasks answer, and it is 422 `planningCard`.
 	Progress   *int    `json:"progress,omitempty"`
 	Recurrence *string `json:"recurrence,omitempty"`
 	ReviewOf   *string `json:"reviewOf,omitempty"`

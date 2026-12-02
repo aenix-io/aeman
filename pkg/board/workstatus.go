@@ -75,9 +75,14 @@ func TaskStatuses(c Card, locked bool) []string {
 // PlanStatuses are the status filter values a planning card answers BY
 // ITSELF, from its roll-up (Index.HierarchyStatus) and its lock: no-items
 // when nothing is under it, locked while a dependency holds it and its
-// roll-up is not done. The other values it answers by a task under it.
-func PlanStatuses(rollUp string, locked bool) []string {
+// roll-up is not done, done when it is done by marks alone (byMarks,
+// Index.DoneByMarks: no task under it to answer for it, H16). The other
+// values it answers by a task under it.
+func PlanStatuses(rollUp string, locked, byMarks bool) []string {
 	var out []string
+	if byMarks && rollUp == HierarchyDone {
+		out = append(out, WorkStatusDone)
+	}
 	if locked && rollUp != HierarchyDone {
 		out = append(out, StatusFilterLocked)
 	}

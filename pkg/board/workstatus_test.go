@@ -96,6 +96,7 @@ func TestTheWorkStatusMatchesTheSharedFixture(t *testing.T) {
 			Name      string   `json:"name"`
 			Hierarchy string   `json:"hierarchy"`
 			Locked    bool     `json:"locked"`
+			ByMarks   bool     `json:"byMarks"`
 			Matches   []string `json:"matches"`
 		} `json:"plans"`
 	}
@@ -128,7 +129,7 @@ func TestTheWorkStatusMatchesTheSharedFixture(t *testing.T) {
 		t.Fatal("the fixture has no plan cases")
 	}
 	for _, tc := range fx.Plans {
-		got := PlanStatuses(tc.Hierarchy, tc.Locked)
+		got := PlanStatuses(tc.Hierarchy, tc.Locked, tc.ByMarks)
 		if !slices.Equal(sorted(got), sorted(tc.Matches)) {
 			t.Errorf("plan %s: PlanStatuses = %v, want %v", tc.Name, got, tc.Matches)
 		}
@@ -136,6 +137,11 @@ func TestTheWorkStatusMatchesTheSharedFixture(t *testing.T) {
 		// nothing under it always does.
 		if tc.Hierarchy == HierarchyDone && !hidesDone(got) {
 			t.Errorf("plan %s: a finished plan item answers Hide done", tc.Name)
+		}
+		// Marked done with nothing under it, it answers the Done filter
+		// itself: there is no task under it to answer for it.
+		if tc.ByMarks && !slices.Contains(got, WorkStatusDone) {
+			t.Errorf("plan %s: a plan item done by its marks does not answer Done", tc.Name)
 		}
 		if tc.Hierarchy == HierarchyNoItems && hidesDone(got) {
 			t.Errorf("plan %s: a plan item with nothing under it is hidden by Hide done", tc.Name)

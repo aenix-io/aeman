@@ -1302,3 +1302,29 @@ func TestMCPCreateCardDefaultsToMeUnplanned(t *testing.T) {
 		}
 	}
 }
+
+// H16 — an agent marks a plan item nothing is under done the way it marks a
+// task (update_card progress=100) and takes the mark off with reopen_card,
+// and both tools say so.
+func TestMCPMarksAnEmptyPlanItemDoneAndReopensIt(t *testing.T) {
+	fake := boardservicetest.New([]board.Card{
+		{ItemID: "e", Title: "Docs", Type: board.TypeEpic},
+	}, nil)
+	cs := connect(t, Config{Board: "acme"}, fake)
+	call(t, cs, "update_card", map[string]any{"uid": "e", "progress": 100})
+	if fake.Card("e").DoneAt == "" {
+		t.Fatal("progress=100 on an empty epic set no done mark")
+	}
+	call(t, cs, "reopen_card", map[string]any{"uid": "e"})
+	if got := fake.Card("e").DoneAt; got != "" {
+		t.Fatalf("reopen_card left the mark %q", got)
+	}
+	for tool, want := range map[string]string{
+		"update_card": "nothing under it is marked done with progress=100",
+		"reopen_card": "takes off the done mark",
+	} {
+		if !strings.Contains(toolSurface(t, tool), want) {
+			t.Errorf("%s does not say %q", tool, want)
+		}
+	}
+}

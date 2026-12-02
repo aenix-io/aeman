@@ -177,6 +177,42 @@ func TestTheStrategyStatusFilterKeepsWhatIsNotDone(t *testing.T) {
 	}
 }
 
+// H16 — a plan item marked done with nothing under it is finished: Hide done
+// leaves it out, Done finds it by itself (no task answers for it), and it no
+// longer reads as No items. A mark over work counts for nothing: the work
+// under it decides. A card waiting for the marked epic is free.
+func TestAPlanItemMarkedDoneIsFinishedOnTheStrategyFilters(t *testing.T) {
+	t.Parallel()
+	const day = "2026-11-02"
+	b := board.NewBoard([]board.Card{
+		{ItemID: "ops", Title: "Operations", Type: board.TypeGoal},
+		// Empty and marked done.
+		{ItemID: "retired", Title: "Retired", Type: board.TypeEpic, Parent: "ops", DoneAt: day},
+		// Empty, nobody marked it.
+		{ItemID: "empty", Title: "Docs", Type: board.TypeEpic, Parent: "ops"},
+		// Marked done, then work was filed under it.
+		{ItemID: "again", Title: "Again", Type: board.TypeEpic, Parent: "ops", DoneAt: day},
+		{ItemID: "awork", Title: "More work", Parent: "again", SprintStart: day},
+		// Waits for the marked epic: free.
+		{ItemID: "next", Title: "Next", Parent: "ops", SprintStart: day, DependsOn: []string{"retired"}},
+	})
+	for _, tc := range []struct {
+		name string
+		sel  Selector
+		want []string
+	}{
+		{"hide done drops the marked epic, keeps the empty one and the reopened one",
+			Selector{Status: hideDone}, []string{"ops", "empty", "again", "awork", "next"}},
+		{"done finds the marked epic by itself", Selector{Status: "done"}, []string{"ops", "retired"}},
+		{"no-items is only the epic nobody marked", Selector{Status: "no-items"}, []string{"ops", "empty"}},
+		{"nothing waits for a marked epic", Selector{Status: "locked"}, nil},
+	} {
+		if got := strategyIDs(b, tc.sel); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // O14 — a SUBTASK is filtered by its parent task, its own lock included: a
 // subtask that waits for something itself (a direct writer's dependsOn) is
 // LOCKED on its badge, yet the Locked filter goes by the parent, which waits

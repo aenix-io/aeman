@@ -1809,6 +1809,9 @@ func (s *Service) Reopen(ctx context.Context, boardID string, itemID string) err
 	if err != nil {
 		return err
 	}
+	if board.IsPlanning(card) {
+		return s.reopenPlan(ctx, b, card)
+	}
 	// The write that took the card to 100 stored where it came from
 	// (DoneFrom): that is the value owed back, and it does not depend on a
 	// history that a horizon may have cut. A card without one (done before
@@ -1859,8 +1862,8 @@ func (s *Service) SetProgress(ctx context.Context, boardID string, itemID string
 	if err != nil {
 		return err
 	}
-	if err := notAPlanningCard(card, "progress"); err != nil {
-		return err
+	if board.IsPlanning(card) {
+		return s.markPlanDone(ctx, b, card, raw)
 	}
 	// 100% completes a stageless card; the parent's final 100 waits for
 	// every subtask to be done first.

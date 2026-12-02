@@ -630,7 +630,9 @@ paths:
       description: >-
         The stage clears and the progress returns to what the card carried when
         it was marked done, the jump recorded in its log; with no history to
-        read it falls back to In Progress.
+        read it falls back to In Progress. On a goal, an initiative or an epic
+        it takes off the done mark set while nothing was under it (422
+        `planningCard` when there is none).
       parameters:
         - $ref: '#/components/parameters/Uid'
       responses:
@@ -2644,7 +2646,11 @@ components:
             type: string
         progress:
           type: integer
-          description: 0..100.
+          description: >-
+            0..100. On a goal, an initiative or an epic only 100, and only
+            when no task is under it: that marks the plan item done
+            (`status.doneAt`); with a task under it the tasks answer, and it
+            is 422 `planningCard`.
         stage:
           type: string
           enum: ["", locked, review, recurrent, refuse, done]
