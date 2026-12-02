@@ -180,6 +180,11 @@ func runServe(args []string) error {
 		}
 	}
 
+	extensions, err := extensionsConfig(osEnv)
+	if err != nil {
+		return err
+	}
+
 	srv, err := server.New(server.Options{
 		Addr:    *addr,
 		Version: version,
@@ -188,6 +193,8 @@ func runServe(args []string) error {
 		Git:     gitCfg,
 		Forge:   gitCfg.Forge,
 		CLI:     cli,
+
+		Extensions: extensions,
 	})
 	if err != nil {
 		return err

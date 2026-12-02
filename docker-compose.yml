@@ -36,6 +36,11 @@ services:
       # now means aeman's planning entity, not the GitHub board.
       AEMAN_BOARD: ${AEMAN_BOARD:-${AEMAN_PROJECT:-}}
       AEMAN_LOCK_BOARD: ${AEMAN_LOCK_BOARD:-}
+      # Optional extensions (see .env.example); unset changes nothing.
+      AEMAN_EXTENSIONS: ${AEMAN_EXTENSIONS:-}
+      AEMAN_EXTENSION_SECRET: ${AEMAN_EXTENSION_SECRET:-}
+      AEMAN_EXTENSION_TOKENS: ${AEMAN_EXTENSION_TOKENS:-}
+      AEMAN_EXTENSION_HOSTS: ${AEMAN_EXTENSION_HOSTS:-}
       # Persist sessions so a restart doesn't sign everyone out.
       AEMAN_SESSION_FILE: ${AEMAN_SESSION_FILE:-/data/sessions.json}
     volumes:

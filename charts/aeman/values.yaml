@@ -13,7 +13,7 @@ imagePullSecrets: []
 
 # The Secret holding the AEMAN_* settings that must not live in values:
 # AEMAN_SESSION_KEY, AEMAN_GITHUB_CLIENT_SECRET, AEMAN_GITHUB_APP_KEY (base64 of
-# the PEM), AEMAN_GIT_TOKEN*, ... Every key becomes an environment variable.
+# the PEM), AEMAN_GIT_TOKEN*, AEMAN_EXTENSION_SECRET, ... Every key becomes an environment variable.
 # Create it out of band, e.g.
 #   kubectl create secret generic aeman-env --from-env-file=aeman.env
 # See docs/deploy.md for the full list of variables.
@@ -27,6 +27,11 @@ env: {}
 #  AEMAN_TZ: Europe/Prague
 #  AEMAN_GITHUB_CLIENT_ID: Iv1.xxxxxxxx
 #  AEMAN_GITHUB_APP_ID: "123456"
+#  # Extensions (docs/design/extensions.md): separate services shown under
+#  # /x/<name>/; their HMAC key, AEMAN_EXTENSION_SECRET, goes in the Secret.
+#  AEMAN_EXTENSIONS: sales=http://aeman-sales:8080
+#  AEMAN_EXTENSION_TOKENS: sales
+#  AEMAN_EXTENSION_HOSTS: sales.aeman.example.com=sales
 
 # Soft heap ceiling for the Go runtime. Keep it below the memory limit so the
 # collector works harder before the kernel kills the pod.
@@ -66,6 +71,10 @@ ingress:
   # cert-manager ClusterIssuer; empty = no TLS annotation.
   clusterIssuer: ""
   tlsSecretName: aeman-tls
+  # More hosts routed to aeman on the same certificate — an extension's own
+  # name (AEMAN_EXTENSION_HOSTS), which aeman redirects to /x/<name>/.
+  extraHosts: []
+  #  - sales.aeman.example.com
   annotations:
     # The boards keep a long-lived watch stream open.
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
@@ -83,6 +92,10 @@ cloudflared:
   replicas: 1
   tunnelId: ""
   hostname: aeman.example.com
+  # More public hostnames routed to aeman — an extension's own name
+  # (AEMAN_EXTENSION_HOSTS), which aeman redirects to /x/<name>/.
+  extraHostnames: []
+  #  - sales.aeman.example.com
   existingSecret: ""
   # http2 over TCP/443: QUIC drops silently on some networks while the
   # process stays alive, so nothing restarts it.
