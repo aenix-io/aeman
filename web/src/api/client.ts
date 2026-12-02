@@ -12,6 +12,13 @@ export const clientId: string =
     ? crypto.randomUUID()
     : `c-${Math.random().toString(36).slice(2)}`;
 
+/** One extension the visitor may read: the header's link to its pages. */
+export interface ExtensionLink {
+  name: string;
+  title: string;
+  href: string;
+}
+
 export interface AppConfig {
   mode: string;
   version: string;
@@ -38,6 +45,9 @@ export interface AppConfig {
   cli?: string;
   /** The forge's host: "github.com", "gitlab.com", or a self-hosted one. */
   forgeHost?: string;
+  /** The extensions this visitor may read, one header link each (see
+   *  extensions.ts). Absent on a server without extensions. */
+  extensions?: ExtensionLink[];
 }
 
 export async function fetchConfig(): Promise<AppConfig> {

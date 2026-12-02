@@ -30,6 +30,7 @@ import { readDayGrouping, readDepth, readMode, readZoom, storeDayGrouping, store
 import type { DepthRange, Zoom } from "./strategy";
 import type { BacklogMode } from "./backlogboard";
 import { avatarsFrom, namesFrom } from "./users";
+import { extensionLinks } from "./extensions";
 import { forgeCopy } from "./forge";
 import { healthNotice, type HealthStatus } from "./health";
 import { migrateBoardScopedKeys } from "./storage";
@@ -1605,6 +1606,11 @@ export function App() {
           </span>
         )}
         <div className="account">
+          {extensionLinks(config).map((x) => (
+            <a key={x.name} className="btn extension-link" href={x.href}>
+              {x.title}
+            </a>
+          ))}
           {board && (
             <button
               type="button"

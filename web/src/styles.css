@@ -6074,3 +6074,13 @@ button.card-age {
   padding: 2px 10px;
   font-size: 12px;
 }
+
+/* An extension's link in the header (extensions.ts): a quiet button beside
+   Search, the module's own pages one click away. */
+.extension-link {
+  font-size: 12px;
+  line-height: 16px;
+  padding: 1px 8px;
+  color: var(--muted);
+  text-decoration: none;
+}
