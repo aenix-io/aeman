@@ -1296,7 +1296,9 @@ func TestMCPSaysHowToAskForAReview(t *testing.T) {
 // team's grid or a band nobody asked for.
 func TestMCPCreateCardDefaultsToMeUnplanned(t *testing.T) {
 	surface := toolSurface(t, "create_card")
-	for _, want := range []string{"UNLESS the user said otherwise", "pass neither view nor zone", "unplanned (yellow)"} {
+	for _, want := range []string{"UNLESS the user said otherwise", "pass neither view nor zone", "unplanned (yellow)",
+		// C2: a task or a PR belongs to the card it is part of, if there is one.
+		"look for an EXISTING card first", "add it to that card"} {
 		if !strings.Contains(surface, want) {
 			t.Errorf("create_card does not say %q", want)
 		}
