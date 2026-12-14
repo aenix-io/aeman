@@ -356,6 +356,10 @@ export function BacklogBoard({
   // ---- dragging: a reorder in the one list, by its neighbours there ----
   const [carried, setCarried] = useState<CardModel | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  // The press in progress (dragdrop.trackPointer), ended if the board goes
+  // away before it is let go — or it would go on listening to the window.
+  const pressEnd = useRef<(() => void) | null>(null);
+  useEffect(() => () => pressEnd.current?.(), []);
 
   const drop = useCallback(
     (card: CardModel, at: number | null) => {
@@ -398,7 +402,8 @@ export function BacklogBoard({
       };
       // The press itself — the slop, the click, Escape — is the one every
       // board's hand-rolled drag shares (dragdrop.trackPointer).
-      trackPointer(e, {
+      pressEnd.current?.();
+      pressEnd.current = trackPointer(e, {
         start: (p) => {
           setCarried(card);
           setOver(dropSpot(p.x, p.y, card.itemId));
@@ -506,7 +511,8 @@ export function BacklogBoard({
         setPlanCarry(null);
         setPlanOver(null);
       };
-      trackPointer(e, {
+      pressEnd.current?.();
+      pressEnd.current = trackPointer(e, {
         start: (p) => {
           setPlanCarry({ cards: moving, title });
           setPlanOver(dropTarget(p.x, p.y, away));

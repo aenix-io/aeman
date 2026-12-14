@@ -352,15 +352,15 @@ describe("the day boards' drag", () => {
 
   it("lifts every live card on both boards, each a row of its cell", () => {
     const t = team([card({ itemId: "a", zone: "gray" }), card({ itemId: "b", zone: "red" })]);
-    expect(t).toContain('data-drag-row="a" data-drag-group="bob::gray" class="drag-row drag-row-grab"');
-    expect(t).toContain('data-drag-row="b" data-drag-group="bob::red" class="drag-row drag-row-grab"');
+    expect(t).toMatch(/data-drag-row="a" data-drag-group="bob::gray"[^>]*class="drag-row drag-row-grab"/);
+    expect(t).toMatch(/data-drag-row="b" data-drag-group="bob::red"[^>]*class="drag-row drag-row-grab"/);
     const m = me([card({ itemId: "u", zone: "yellow" })]);
-    expect(m).toContain('data-drag-row="u" data-drag-group="yellow" class="drag-row drag-row-grab"');
+    expect(m).toMatch(/data-drag-row="u" data-drag-group="yellow"[^>]*class="drag-row drag-row-grab"/);
   });
 
   it("does not lift a record", () => {
     const t = team([card({ itemId: "rec", zone: "gray", asOf: today } as Partial<Card>)]);
-    expect(t).toContain('data-drag-row="rec" data-drag-group="bob::gray" class="drag-row"');
+    expect(t).toMatch(/data-drag-row="rec" data-drag-group="bob::gray"[^>]*aria-disabled="true" class="drag-row"/);
   });
 
   it("draws no landing card until a card is lifted, and moves no row", () => {

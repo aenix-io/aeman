@@ -160,6 +160,12 @@ const Row = memo(function Row({
     <div
       data-drag-row={id}
       data-drag-group={group}
+      // What the dnd-kit rows said of themselves: a focusable draggable, or
+      // one that does not move (a record).
+      role="button"
+      tabIndex={0}
+      aria-roledescription="draggable card"
+      aria-disabled={grabbable ? undefined : true}
       className={`drag-row${grabbable ? " drag-row-grab" : ""}${lifted ? " drag-row-lifted" : ""}`}
       onPointerDown={grabbable ? (e) => onPress(e, id, group) : undefined}
     >
@@ -260,6 +266,9 @@ export function SortableBoard<Meta>({
   const [landingAt, setLandingAt] = useState<LandingAt | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
   const flight = useRef<Flight | null>(null);
+  // The press in progress, from its pointerdown — before it is a drag, and
+  // so before there is a flight — ended if the board goes away.
+  const press = useRef<(() => void) | null>(null);
 
   // Fast id → card lookup across every group.
   const cardById = new Map<string, CardModel>();
@@ -281,6 +290,7 @@ export function SortableBoard<Meta>({
     if (!fn) {
       fn = (el) => {
         if (el) {
+          el.dataset.dragGroupBox = key;
           groupEls.current.set(key, el);
         } else {
           groupEls.current.delete(key);
@@ -290,6 +300,10 @@ export function SortableBoard<Meta>({
     }
     return fn;
   };
+
+  // The card in hand as the board holds it NOW: a watch frame may have
+  // changed it since the lift.
+  const cardNow = (l: Lift) => live.current.cardById.get(l.id) ?? l.card;
 
   const context = (l: Lift): DropContext => {
     const { groups: gs, cardById: byId, parentOf: under, canGroup: cg, canNest: cn, canMoveTo: cm } = live.current;
@@ -304,14 +318,14 @@ export function SortableBoard<Meta>({
       },
       canNest: (id) => {
         const t = byId.get(id);
-        return !!t && (nest ? nest(l.card, t) : true);
+        return !!t && (nest ? nest(cardNow(l), t) : true);
       },
       canEnter: (key) => {
         const to = gs.find((g) => g.key === key)?.meta;
         if (to === undefined || fromMeta === undefined) {
           return false;
         }
-        return cm ? cm(l.card, fromMeta, to) : true;
+        return cm ? cm(cardNow(l), fromMeta, to) : true;
       },
     };
   };
@@ -381,7 +395,7 @@ export function SortableBoard<Meta>({
         return false;
       }
       const t = byId.get(id);
-      return !!t && (cg ? cg(f.lift.card, t) : true);
+      return !!t && (cg ? cg(cardNow(f.lift), t) : true);
     };
     // Over the landing card itself the aim holds.
     const p = pointerInBase(f.pointer, f.ghost);
@@ -398,6 +412,7 @@ export function SortableBoard<Meta>({
 
   const land = (f: Flight) => {
     f.end();
+    press.current = null;
     if (f.frame !== null) {
       cancelAnimationFrame(f.frame);
     }
@@ -423,9 +438,13 @@ export function SortableBoard<Meta>({
   const commit = (f: Flight) => {
     const drop = f.drop;
     const { lift: l } = f;
-    const { groups: gs, onDrop: dropAt, onGroupDrop: dropInto } = live.current;
+    const { groups: gs, cardById: byId, onDrop: dropAt, onGroupDrop: dropInto } = live.current;
+    const card = byId.get(l.id);
+    if (!card) {
+      return; // gone since the lift: nothing to drop
+    }
     if (drop?.kind === "into") {
-      dropInto?.(l.card, drop.parent);
+      dropInto?.(card, drop.parent);
       return;
     }
     if (drop?.kind !== "slot") {
@@ -439,7 +458,7 @@ export function SortableBoard<Meta>({
     }
     const next = applySlot(context(l).groups, l.id, drop);
     dropAt({
-      card: l.card,
+      card,
       fromMeta,
       toMeta,
       groups: next.flatMap((g) => {
@@ -487,6 +506,9 @@ export function SortableBoard<Meta>({
       return;
     }
     const l: Lift = { id, card, from: group };
+    // A press that ended unseen (a click, a release off the window) left
+    // nothing listening, but ending it again costs nothing.
+    press.current?.();
     const f = {} as Flight;
     f.end = trackPointer(e, {
       start: (p) => {
@@ -532,6 +554,7 @@ export function SortableBoard<Meta>({
       },
       cancel: settle,
     });
+    press.current = f.end;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -541,6 +564,14 @@ export function SortableBoard<Meta>({
   useLayoutEffect(() => {
     const f = flight.current;
     if (!f || !lift) {
+      return;
+    }
+    // A watch frame took the card away, or moved it to another group (its
+    // person, its band): the drag is over — a drop would write where it
+    // stood at the lift, over what somebody else just did.
+    const now = groups.find((g) => g.cards.some((c) => c.itemId === f.lift.id));
+    if (!now || now.key !== f.lift.from) {
+      settle();
       return;
     }
     measure(f);
@@ -559,9 +590,12 @@ export function SortableBoard<Meta>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landingAt]);
 
-  // A board unmounted mid-drag leaves nothing behind on the page.
+  // A board unmounted mid-drag — or mid-press, before the drag began —
+  // leaves nothing behind on the page.
   useEffect(
     () => () => {
+      press.current?.();
+      press.current = null;
       const f = flight.current;
       flight.current = null;
       if (f) {
