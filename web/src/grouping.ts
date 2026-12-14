@@ -107,10 +107,10 @@ export function arrangeByParent(cells: readonly Card[]): {
   return { cards, heads, member };
 }
 
-/** The head of a group is drawn as a row of the cell's list — a row nothing
- *  drags, that the cell's cards nest under the way a subtask nests under its
- *  task — so the board's own drag machinery (the indent, the middle-band
- *  drop, the exit gesture) is what moves a task between plan items. Its id is
+/** The head of a group is drawn as a row of the cell's list, that the
+ *  cell's cards nest under the way a subtask nests under its task — so the
+ *  board's own drag (dragdrop.ts: a place among a group's cards, or the
+ *  head itself) is what moves a task between plan items. Its id is
  *  the cell's and the plan item's: one plan item heads a group in each cell
  *  it has cards in. */
 const PLAN_ROW = "plan:";
@@ -178,16 +178,18 @@ export function groupedRows(
 }
 
 /** planDrop is what a drop does to a card's plan item, by the head row the
- *  drag left it nested under (null: dropped out of every group). Null when
- *  nothing changes — the same plan item, or a review card, whose place is
- *  its task's (H2) and is never moved by a drag. An empty parent takes the
- *  task out of its plan item. */
+ *  drag left it nested under (null: dropped between groups, which keeps the
+ *  plan item it has — every card of a grouped cell stands in a group, so a
+ *  place between two heads names none; S22). Null when nothing changes —
+ *  the same plan item, or a review card, whose place is its task's (H2) and
+ *  is never moved by a drag. Ungrouped (an empty parent) takes the task out
+ *  of its plan item. */
 export function planDrop(
   card: Card,
   underRow: string | null,
   heads: ReadonlyMap<string, PlanRow>,
 ): { parent: string; lineage: LineageRef[] } | null {
-  if (card.reviewOf) {
+  if (card.reviewOf || !underRow) {
     return null;
   }
   const from = parentGroupOf(card)?.uid ?? "";

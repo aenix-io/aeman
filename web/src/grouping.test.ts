@@ -168,8 +168,12 @@ describe("planDrop", () => {
     expect(planDrop(card("x"), planRowId("cell", ""), withLoose)).toBeNull();
   });
 
-  it("takes a task out of its plan item when dropped out of every group", () => {
-    expect(planDrop(under("b", [other]), null, heads)).toEqual({ parent: "", lineage: [] });
+  it("keeps a task's plan item when it is dropped between two groups — Ungrouped is where it leaves one", () => {
+    // Every card of a grouped cell stands in a group (the loose ones in
+    // Ungrouped), so a place between two heads names no group: the card is
+    // drawn back in its own, and moving it to another cell or band beside
+    // folded groups must not unlink it from its epic (S22).
+    expect(planDrop(under("b", [other]), null, heads)).toBeNull();
   });
 
   it("puts a loose task into a plan item, and leaves a loose one loose", () => {
