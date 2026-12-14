@@ -810,7 +810,7 @@ select {
 }
 
 /* ---- The Me and Team boards' drag (SortableBoard, dragdrop.ts) ----
-   As on the Backlog: the card stays where it is, dimmed, the cursor says
+   As on the Backlog: the card is taken out of the list, the cursor says
    it is held, nothing follows the pointer, and where it would land is the
    landing card in its place among the rows (the rows below it make room;
    the aim reads them as they stand without it). */
@@ -822,9 +822,11 @@ select {
   touch-action: manipulation;
 }
 
-.drag-row-lifted .card,
-.drag-row-lifted .group-head {
-  opacity: 0.4;
+/* The card in hand is taken out of the list while it is dragged (as on
+   the Backlog): its place closes up, and the landing card is the one place
+   it is drawn. */
+.drag-row-lifted {
+  display: none;
 }
 
 body.board-dragging,

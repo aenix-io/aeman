@@ -413,3 +413,30 @@ describe("a drop under a parent lands where it was let go", () => {
     expect(resolveDrop(aim("A", "into"), two)).toMatchObject({ kind: "slot", index: 1, under: "A" });
   });
 });
+
+// The card in hand is HIDDEN while it is dragged (as on the Backlog): its
+// row is not drawn and not measured, and the rows close up over its place.
+// Both sides of the gap it left — after the row above it, before the row
+// below it — are its own place, and a drop there is no drop at all.
+describe("a drag with the card in hand hidden", () => {
+  // B is lifted: the rows as measured are A and C, closed up.
+  const g = group("z", ["A", "C"]);
+  const ctx: DropContext = {
+    groups: [{ key: "z", ids: ["A", "B", "C"] }],
+    active: "B",
+    parentOf: () => undefined,
+    canNest: always,
+    canEnter: always,
+  };
+  const at = (row: string, fy: number) => resolveDrop(aimAt([g], 10, yIn(g, row, fy), null, never), ctx);
+
+  it("is no drop right below the row above its place, nor right above the row below it", () => {
+    expect(at("A", 0.9)).toBeNull();
+    expect(at("C", 0.1)).toBeNull();
+  });
+
+  it("moves it anywhere else", () => {
+    expect(at("A", 0.1)).toMatchObject({ kind: "slot", index: 0 });
+    expect(at("C", 0.9)).toMatchObject({ kind: "slot", index: 2 });
+  });
+});

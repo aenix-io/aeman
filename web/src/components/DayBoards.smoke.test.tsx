@@ -322,7 +322,8 @@ describe("the Me board's N more tasks", () => {
 
 // The day boards' drag (S22): every card is a row the board measures and
 // a press lifts — but a RECORD, what a card was on a day its team has moved
-// past, does not move. The rows carry no transform of their own and nothing
+// past, does not move. The card in hand is taken out of the list while it
+// is dragged. The rows carry no transform of their own and nothing
 // follows the pointer: where a card would land is the landing card drawn
 // among the rows (dragdrop.ts), as on the Backlog.
 describe("the day boards' drag", () => {
@@ -372,5 +373,11 @@ describe("the day boards' drag", () => {
     const css = readFileSync(fileURLToPath(new URL("../styles.css", import.meta.url)), "utf8");
     expect(css).not.toMatch(/\.drag-copy|\.dnd-overlay|\.drag-mark/);
     expect(css).toMatch(/\.drag-landing/);
+  });
+
+  it("takes the card in hand out of the list while it is dragged, as the Backlog does", () => {
+    const css = readFileSync(fileURLToPath(new URL("../styles.css", import.meta.url)), "utf8");
+    expect(css).toMatch(/\.drag-row-lifted \{\s*display: none;/);
+    expect(css).not.toMatch(/\.drag-row-lifted[^{]*\{[^}]*opacity/);
   });
 });

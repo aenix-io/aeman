@@ -226,15 +226,16 @@ const clip = (b: Box, by: Box): Box => ({
 
 /**
  * SortableBoard is the Me and Team boards' drag (S22). A press on a card
- * that travels DRAG_SLOP lifts it: the card stays where it is, dimmed, the
- * cursor says it is held, and nothing follows the pointer — as on the
- * Backlog, where it would land is the one thing drawn: the landing card in
- * its place among the rows (Landing), a plan group's head included. The groups and rows are measured
- * when the lift begins and again after a scroll, a redraw (a parent folded
- * for the flight, a watch frame) or a move of the landing card, always read
- * as they stand without the landing card (dragdrop.boxesWithoutGhost), so
- * the room it takes never reads as another target. Letting go commits
- * exactly what the landing card showed.
+ * that travels DRAG_SLOP lifts it: the card is taken out of the list (its
+ * place closes up; a parent's subtasks and a Plans head's block are folded
+ * away with it), the cursor says it is held, and nothing follows the
+ * pointer — as on the Backlog, where it would land is the one thing drawn:
+ * the landing card in its place among the rows (Landing). The groups and
+ * rows are measured once the lifted card is gone, and again after a
+ * scroll, a redraw (a watch frame) or a move of the landing card, always
+ * read as they stand without the landing card (dragdrop.boxesWithoutGhost),
+ * so the room it takes never reads as another target. Letting go commits
+ * exactly what the landing card showed; let go at its own place, nothing.
  */
 export function SortableBoard<Meta>({
   groups,
@@ -344,7 +345,13 @@ export function SortableBoard<Meta>({
       if (!box) {
         return;
       }
+      // The card in hand is hidden (and with it, folded for the flight, a
+      // parent's subtasks or a head's block): it is no row to aim at, and
+      // the rows are read closed up over its place.
       const r = el.getBoundingClientRect();
+      if (el.dataset.dragRow === f.lift.id || r.height === 0) {
+        return;
+      }
       const row: RowBox = { id: el.dataset.dragRow ?? "", top: r.top, bottom: r.bottom, left: r.left, right: r.right };
       box.rows.push(row);
     });
