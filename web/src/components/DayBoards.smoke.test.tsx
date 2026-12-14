@@ -81,7 +81,7 @@ describe("the Team grid's insert +", () => {
     // bob's planned cell: above the first card, between the two, below the last.
     const planned = html.slice(html.indexOf(">PLANNED<"), html.indexOf(">NICE TO HAVE<"));
     expect(planned.match(/data-insert-gap="/g)?.length).toBe(3);
-    expect(planned.indexOf('data-insert-gap="1"')).toBeGreaterThan(planned.indexOf("sortable-card"));
+    expect(planned.indexOf('data-insert-gap="1"')).toBeGreaterThan(planned.indexOf("drag-row"));
   });
 
   it("gives an empty cell one +, shown on hover of the cell", () => {
@@ -317,5 +317,67 @@ describe("the Me board's N more tasks", () => {
       />,
     );
     expect(html).toMatch(/>1 more task</);
+  });
+});
+
+// The day boards' drag (S22): every card is a row the board measures and
+// a press lifts — but a RECORD, what a card was on a day its team has moved
+// past, does not move. The card in hand is taken out of the list while it
+// is dragged. The rows carry no transform of their own and nothing
+// follows the pointer: where a card would land is the landing card drawn
+// among the rows (dragdrop.ts), as on the Backlog.
+describe("the day boards' drag", () => {
+  const team = (cards: Card[]) =>
+    renderToStaticMarkup(
+      <TeamBoard
+        {...common}
+        board={board(cards)}
+        onSelectDate={vi.fn()}
+        liveSprints={{ alpha: { current: today } } as never}
+        roster={["alpha"]}
+        track={(p) => p}
+      />,
+    );
+  const me = (cards: Card[]) =>
+    renderToStaticMarkup(
+      <MeBoard
+        {...common}
+        board={board(cards)}
+        viewAs={null}
+        onViewAs={vi.fn()}
+        connectHint=""
+        teams={["alpha"]}
+      />,
+    );
+
+  it("lifts every live card on both boards, each a row of its cell", () => {
+    const t = team([card({ itemId: "a", zone: "gray" }), card({ itemId: "b", zone: "red" })]);
+    expect(t).toMatch(/data-drag-row="a" data-drag-group="bob::gray"[^>]*class="drag-row drag-row-grab"/);
+    expect(t).toMatch(/data-drag-row="b" data-drag-group="bob::red"[^>]*class="drag-row drag-row-grab"/);
+    const m = me([card({ itemId: "u", zone: "yellow" })]);
+    expect(m).toMatch(/data-drag-row="u" data-drag-group="yellow"[^>]*class="drag-row drag-row-grab"/);
+  });
+
+  it("does not lift a record", () => {
+    const t = team([card({ itemId: "rec", zone: "gray", asOf: today } as Partial<Card>)]);
+    expect(t).toMatch(/data-drag-row="rec" data-drag-group="bob::gray"[^>]*aria-disabled="true" class="drag-row"/);
+  });
+
+  it("draws no landing card until a card is lifted, and moves no row", () => {
+    const t = team([card({ itemId: "a", zone: "gray" })]);
+    expect(t).not.toContain("data-drag-ghost");
+    expect(t).not.toMatch(/data-drag-row="a"[^>]*style=/);
+  });
+
+  it("has nothing that follows the pointer — as on the Backlog, the landing card is all a drag draws", () => {
+    const css = readFileSync(fileURLToPath(new URL("../styles.css", import.meta.url)), "utf8");
+    expect(css).not.toMatch(/\.drag-copy|\.dnd-overlay|\.drag-mark/);
+    expect(css).toMatch(/\.drag-landing/);
+  });
+
+  it("takes the card in hand out of the list while it is dragged, as the Backlog does", () => {
+    const css = readFileSync(fileURLToPath(new URL("../styles.css", import.meta.url)), "utf8");
+    expect(css).toMatch(/\.drag-row-lifted \{\s*display: none;/);
+    expect(css).not.toMatch(/\.drag-row-lifted[^{]*\{[^}]*opacity/);
   });
 });

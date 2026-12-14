@@ -1,0 +1,368 @@
+// @vitest-environment happy-dom
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SortableBoard, type BoardGroup } from "./SortableBoard";
+import { MeBoard } from "./MeBoard";
+import type { Board, Card, Provider } from "../providers/types";
+import { todayIso } from "../date";
+
+// The Me and Team boards' drag driven the way a person drives it: pointer
+// events on the drawn rows (S22). The page has no layout here, so every
+// group is laid out 1000px apart down the page and its rows 50px apart
+// (40px tall, 500px wide) — enough for the drag to read where it is.
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const GROUP_GAP = 1000;
+const ROW = 50;
+const rectOf = (el: Element): DOMRect => {
+  const box = (top: number, height: number, left = 0, width = 500) =>
+    ({ top, bottom: top + height, left, right: left + width, width, height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+  const groups = [...document.querySelectorAll("[data-drag-group-box]")];
+  const g = groups.indexOf(el);
+  if (g >= 0) {
+    return box(g * GROUP_GAP, GROUP_GAP - 100);
+  }
+  const row = (el as HTMLElement).dataset?.dragRow;
+  if (row !== undefined) {
+    if ((el as HTMLElement).classList.contains("drag-row-lifted")) {
+      return box(0, 0);
+    }
+    const key = (el as HTMLElement).dataset.dragGroup;
+    const owner = groups.findIndex((x) => x.getAttribute("data-drag-group-box") === key);
+    const rows = [...document.querySelectorAll(`[data-drag-group="${key}"]`)].filter(
+      (r) => !r.classList.contains("drag-row-lifted"),
+    );
+    return box(owner * GROUP_GAP + 10 + rows.indexOf(el) * ROW, 40);
+  }
+  return box(0, 0);
+};
+
+let root: Root | null = null;
+let host: HTMLElement;
+beforeEach(() => {
+  // A window tall enough to show every group: a group out of sight is no target.
+  Object.defineProperty(window, "innerHeight", { value: 8000, configurable: true });
+  Object.defineProperty(window, "innerWidth", { value: 2000, configurable: true });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return rectOf(this);
+  });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  host.remove();
+  document.body.className = "";
+  vi.restoreAllMocks();
+});
+
+const draw = (node: ReactNode) => {
+  act(() => {
+    root ??= createRoot(host);
+    root.render(node);
+  });
+};
+
+const pointer = (type: string, x: number, y: number, buttons = 1) =>
+  new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons });
+
+/** The middle of a drawn row, at `across` of its width. */
+const at = (id: string, down = 0.5, across = 0.2) => {
+  const r = document.querySelector(`[data-drag-row="${id}"]`)!.getBoundingClientRect();
+  return { x: r.left + r.width * across, y: r.top + r.height * down };
+};
+
+const press = (id: string) => {
+  const p = at(id);
+  act(() => {
+    document.querySelector(`[data-drag-row="${id}"]`)!.dispatchEvent(pointer("pointerdown", p.x, p.y));
+  });
+  return p;
+};
+const moveTo = (x: number, y: number, buttons = 1) =>
+  act(() => {
+    window.dispatchEvent(pointer("pointermove", x, y, buttons));
+  });
+const release = (x: number, y: number) =>
+  act(() => {
+    window.dispatchEvent(pointer("pointerup", x, y, 0));
+  });
+
+const card = (itemId: string, over: Partial<Card> = {}): Card =>
+  ({ itemId, title: itemId, assignees: ["bob"], progress: 0, ...over }) as Card;
+
+type Meta = { key: string };
+const groupsOf = (spec: Record<string, Card[]>): BoardGroup<Meta>[] =>
+  Object.entries(spec).map(([key, cards]) => ({ key, meta: { key }, cards }));
+
+const Plain = ({ groups, onDrop, onGroupDrop }: { groups: BoardGroup<Meta>[]; onDrop: () => void; onGroupDrop?: () => void }) => (
+  <SortableBoard<Meta>
+    groups={groups}
+    onDrop={onDrop}
+    onGroupDrop={onGroupDrop}
+    renderCard={(c) => <div className="card">{c.title}</div>}
+    renderGroup={(g, body, { dropRef }) => (
+      <section key={g.key} data-drag-group-box={g.key} ref={dropRef as never}>
+        {body}
+      </section>
+    )}
+  />
+);
+
+describe("a drag on the day boards, driven by the pointer", () => {
+  it("drops a card where the landing card stood", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ z: [card("a"), card("b"), card("c")] })} onDrop={onDrop} />);
+    press("a");
+    moveTo(20, 30);
+    const c = at("c", 0.9);
+    moveTo(c.x, c.y);
+    expect(document.querySelector("[data-drag-ghost]")).not.toBeNull();
+    release(c.x, c.y);
+    expect(onDrop).toHaveBeenCalledOnce();
+    expect(onDrop.mock.calls[0][0].groups[0].ids).toEqual(["b", "c", "a"]);
+    expect(document.body.classList.contains("board-dragging")).toBe(false);
+  });
+
+  it("leaves nothing running when the board goes away between the press and the drag", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ z: [card("a"), card("b")] })} onDrop={onDrop} />);
+    press("a");
+    act(() => root!.unmount());
+    root = null;
+    moveTo(20, 200);
+    expect(document.body.classList.contains("board-dragging")).toBe(false);
+    release(20, 200);
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it("lets go of a card that a watch frame removed mid-drag, and drops nothing", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ z: [card("a"), card("b"), card("c")] })} onDrop={onDrop} />);
+    press("a");
+    moveTo(20, 30);
+    draw(<Plain groups={groupsOf({ z: [card("b"), card("c")] })} onDrop={onDrop} />);
+    expect(document.body.classList.contains("board-dragging")).toBe(false);
+    const c = at("c", 0.9);
+    moveTo(c.x, c.y);
+    release(c.x, c.y);
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it("lets go of a card a watch frame moved to another group mid-drag", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ z: [card("a"), card("b")], y: [card("d")] })} onDrop={onDrop} />);
+    press("a");
+    moveTo(20, 30);
+    draw(<Plain groups={groupsOf({ z: [card("b")], y: [card("a"), card("d")] })} onDrop={onDrop} />);
+    expect(document.body.classList.contains("board-dragging")).toBe(false);
+    release(20, 80);
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it("drops the card as it is NOW, not as it was lifted", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ z: [card("a"), card("b"), card("c")] })} onDrop={onDrop} />);
+    press("a");
+    moveTo(20, 30);
+    draw(<Plain groups={groupsOf({ z: [card("a", { title: "renamed" }), card("b"), card("c")] })} onDrop={onDrop} />);
+    const c = at("c", 0.9);
+    moveTo(c.x, c.y);
+    release(c.x, c.y);
+    expect(onDrop.mock.calls[0][0].card.title).toBe("renamed");
+  });
+
+  it("is cancelled by Escape, which reaches nothing else on the page", () => {
+    const onDrop = vi.fn();
+    const elsewhere = vi.fn();
+    document.addEventListener("keydown", elsewhere);
+    draw(<Plain groups={groupsOf({ z: [card("a"), card("b"), card("c")] })} onDrop={onDrop} />);
+    press("a");
+    moveTo(20, 30);
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    document.removeEventListener("keydown", elsewhere);
+    expect(elsewhere).not.toHaveBeenCalled();
+    expect(document.body.classList.contains("board-dragging")).toBe(false);
+    release(20, 140);
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it("is cancelled when the button was let go outside the window (a move with no button held)", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ z: [card("a"), card("b"), card("c")] })} onDrop={onDrop} />);
+    press("a");
+    moveTo(20, 30);
+    moveTo(20, 140, 0);
+    expect(document.body.classList.contains("board-dragging")).toBe(false);
+    release(20, 140);
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it("draws every live card as a focusable draggable, and a record as one that is not", () => {
+    draw(
+      <SortableBoard<Meta>
+        groups={groupsOf({ z: [card("a"), card("r", { asOf: "2026-01-01" } as Partial<Card>)] })}
+        onDrop={() => {}}
+        isRecord={(c) => !!c.asOf}
+        renderCard={(c) => <div className="card">{c.title}</div>}
+        renderGroup={(g, body, { dropRef }) => (
+          <section key={g.key} data-drag-group-box={g.key} ref={dropRef as never}>
+            {body}
+          </section>
+        )}
+      />,
+    );
+    const a = document.querySelector('[data-drag-row="a"]')!;
+    expect(a.getAttribute("role")).toBe("button");
+    expect(a.getAttribute("tabindex")).toBe("0");
+    expect(a.getAttribute("aria-roledescription")).toBe("draggable card");
+    const r = document.querySelector('[data-drag-row="r"]')!;
+    expect(r.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("the landing card of a parent", () => {
+  const drawWith = (groups: BoardGroup<Meta>[], parents: Set<string>) =>
+    draw(
+      <SortableBoard<Meta>
+        groups={groups}
+        onDrop={() => {}}
+        hasSubtasks={(c) => parents.has(c.itemId)}
+        renderCard={(c) => <div className="card">{c.title}</div>}
+        renderGroup={(g, body, { dropRef }) => (
+          <section key={g.key} ref={dropRef as never}>
+            {body}
+          </section>
+        )}
+      />,
+    );
+
+  it("shows the folded chevron a card with subtasks shows, and none on a plain card's", () => {
+    drawWith(groupsOf({ z: [card("p"), card("a"), card("b")] }), new Set(["p"]));
+    press("p");
+    moveTo(20, 30);
+    let b = at("b", 0.9);
+    moveTo(b.x, b.y);
+    const ghost = document.querySelector("[data-drag-ghost]")!;
+    expect(ghost.querySelector(".card-subs-toggle")).not.toBeNull();
+    expect(ghost.querySelector(".card-subs-toggle")!.tagName).not.toBe("BUTTON");
+    release(b.x, b.y);
+    press("a");
+    moveTo(20, 30);
+    b = at("b", 0.9);
+    moveTo(b.x, b.y);
+    expect(document.querySelector("[data-drag-ghost] .card-subs-toggle")).toBeNull();
+    release(b.x, b.y);
+  });
+});
+
+// The Me board's own writes for a drop — what reaches the server.
+describe("a drop on the Me board", () => {
+  const today = todayIso();
+  const mine = (itemId: string, over: Partial<Card> = {}): Card =>
+    card(itemId, { zone: "yellow", team: "alpha", startDate: today, day: today, sprintStart: today, ...over });
+  const board = (cards: Card[]): Board =>
+    ({
+      title: "test",
+      url: "",
+      cards,
+      teams: ["alpha"],
+      members: [{ login: "bob" }],
+      domains: [],
+      sprintStates: { alpha: { current: today } },
+    }) as unknown as Board;
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    vi.spyOn(window.localStorage, "getItem").mockImplementation((k) => store.get(k) ?? null);
+  });
+  const drawMe = (cards: Card[], provider: Partial<Provider>, extra: Record<string, unknown> = {}) => {
+    const props = {
+      // Whatever else the board asks of its provider answers with nothing.
+      provider: new Proxy(provider, {
+        get: (t, k) => (t as Record<string | symbol, unknown>)[k] ?? (() => Promise.resolve([])),
+      }) as Provider,
+      me: "bob",
+      selectedDate: today,
+      avatars: {},
+      names: {},
+      teamFilter: null,
+      onSetFilter: vi.fn(),
+      patchCard: vi.fn(),
+      addCard: vi.fn(),
+      replaceCard: vi.fn(),
+      removeCard: vi.fn(),
+      reorderCards: vi.fn(),
+      reload: vi.fn(),
+      onError: vi.fn(),
+      onOpen: vi.fn(),
+      board: board(cards),
+      viewAs: null,
+      onViewAs: vi.fn(),
+      connectHint: "",
+      teams: ["alpha"],
+      ...extra,
+    };
+    draw(<MeBoard {...(props as unknown as Parameters<typeof MeBoard>[0])} />);
+    return props;
+  };
+  const settle = () => act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+  it("puts a card dropped on a folded parent last under it in ONE request — the re-parent and the place together", async () => {
+    const provider = {
+      moveTo: vi.fn().mockResolvedValue({ moved: 1 }),
+      patchCard: vi.fn().mockResolvedValue(mine("x")),
+      moveCard: vi.fn().mockResolvedValue(undefined),
+      moveCardBefore: vi.fn().mockResolvedValue(undefined),
+    };
+    const props = drawMe([mine("p"), mine("p1", { parent: "p" }), mine("x")], provider);
+    press("x");
+    moveTo(20, 30);
+    const p = at("p", 0.5, 0.8);
+    moveTo(p.x, p.y);
+    release(p.x, p.y);
+    await settle();
+    expect(provider.moveTo).toHaveBeenCalledOnce();
+    expect(provider.moveTo).toHaveBeenCalledWith("x", { after: "p1", parent: "p" });
+    expect(provider.patchCard).not.toHaveBeenCalled();
+    expect(provider.moveCard).not.toHaveBeenCalled();
+    expect(props.reload).toHaveBeenCalled();
+  });
+
+  it("says so and reloads the board when that request fails", async () => {
+    const provider = { moveTo: vi.fn().mockRejectedValue(new Error("nope")), patchCard: vi.fn(), moveCard: vi.fn() };
+    const props = drawMe([mine("p"), mine("p1", { parent: "p" }), mine("x")], provider);
+    press("x");
+    moveTo(20, 30);
+    const p = at("p", 0.5, 0.8);
+    moveTo(p.x, p.y);
+    release(p.x, p.y);
+    await settle();
+    expect(props.onError).toHaveBeenCalledWith("nope");
+    expect(props.reload).toHaveBeenCalled();
+  });
+
+  it("unfolds again a plan group whose head was lifted and let go by Escape", () => {
+    const epic = { uid: "e", type: "epic", title: "Epic" };
+    drawMe([mine("a", { parent: "e", lineage: [epic] } as Partial<Card>), mine("b", { parent: "e", lineage: [epic] } as Partial<Card>)], {}, { groupByParent: true });
+    const head = document.querySelector("[data-drag-row^='plan:']")!.getAttribute("data-drag-row")!;
+    act(() => {
+      (document.querySelector(`[data-drag-row="${head}"] .group-head-toggle`) as HTMLElement).click();
+    });
+    expect(document.querySelector('[data-drag-row="a"]')).not.toBeNull();
+    press(head);
+    moveTo(20, 60);
+    expect(document.querySelector('[data-drag-row="a"]')).toBeNull(); // folded for the flight
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(document.querySelector('[data-drag-row="a"]')).not.toBeNull();
+  });
+});

@@ -31,7 +31,7 @@ import type {
 } from "../providers/types";
 import { ZONES, ZONE_ORDER } from "../zones";
 import { todayIso, localDateIso } from "../date";
-import { isSubtask, subtaskParent, subtaskShows } from "../subtasks";
+import { isSubtask, lastSubtaskOf, maySubtaskUnder, subtaskParent, subtaskShows } from "../subtasks";
 import { currentSprint, previousSprint } from "../sprint";
 import { hiddenByFilters, meFilterPasses, moreTasksLabel, onMyDay } from "../meview";
 import {
@@ -74,7 +74,7 @@ import { ParentGroupHead, type GroupAssign } from "./ParentGroupHead";
 import { GroupBacklogDialog } from "./GroupBacklogDialog";
 import { FoldControls } from "./FoldControls";
 import { expandRows, groupedRows, isPlanRow, parentGroupOf, planDrop, planRowUid, reassignable, blockAnchor, type PlanRow } from "../grouping";
-import { globalOrderFromGroups, afterIdFor } from "./dndOrder";
+import { globalOrderFromGroups, afterIdFor, placeIn } from "./dndOrder";
 
 interface MeBoardProps {
   board: Board;
@@ -202,9 +202,8 @@ export function MeBoard({
   // that can be worked on right now — drops locked/review/done. Ephemeral,
   // resets to off on reload.
   const [focus, setFocus] = useState(false);
-  // Subtask UI state: manually expanded parents, the card a drag would group
-  // under (its middle band is hovered — the card highlights), and the parent
-  // whose add-subtask form is open (the + button flow).
+  // Subtask UI state: manually expanded parents, and the parent whose
+  // add-subtask form is open (the + button flow).
   const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set());
   // "Group by plan": the groups unfolded (folded by default) and the one
   // whose add-a-task form is open, by head row id (grouping.planRowId).
@@ -226,7 +225,6 @@ export function MeBoard({
   useEffect(() => {
     onPresence?.(selectedCardId ?? (selectedPlan ? planRowUid(selectedPlan) || null : null));
   }, [selectedCardId, selectedPlan]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [groupHover, setGroupHover] = useState<string | null>(null);
   const [addingSub, setAddingSub] = useState<string | null>(null);
   // Impersonate: view (and act on) the board as another person.
   const impersonated = viewAs;
@@ -736,26 +734,6 @@ export function MeBoard({
   };
 
 
-  // A drag parked on a collapsed parent unfolds it so the drop target is
-  // visible; when the drag leaves, it folds back (manual expands stay).
-  const autoExpanded = useRef<string | null>(null);
-  useEffect(() => {
-    const id = groupHover;
-    const prev = autoExpanded.current;
-    if (prev && prev !== id) {
-      autoExpanded.current = null;
-      setExpandedSubs((cur) => {
-        const next = new Set(cur);
-        next.delete(prev);
-        return next;
-      });
-    }
-    if (id && (childrenOf.get(id) ?? []).length > 0 && !expandedSubs.has(id)) {
-      autoExpanded.current = id;
-      setExpandedSubs((cur) => new Set(cur).add(id));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupHover]);
 
 
   const toggleSubs = (id: string) =>
@@ -772,11 +750,9 @@ export function MeBoard({
   // A drag dwelling over a card opens its subtask drop area; leaving closes it.
   // A card may take the dragged card as a subtask unless depth would exceed
   // one level (the target is already a subtask, or the dragged card has its
-  // own subtasks) — the middle-band group drop only offers valid targets.
+  // own subtasks) — a drop onto a card's right part only offers valid targets.
   const canGroup = (active: CardModel, target: CardModel) =>
-    !isSubtask(target) &&
-    target.itemId !== subtaskParent(active) &&
-    !(childrenOf.get(active.itemId) ?? []).length &&
+    maySubtaskUnder(active, target, (childrenOf.get(active.itemId) ?? []).length > 0) &&
     // Not across zones: a card nested under a parent elsewhere renders under
     // that parent, which is the crossing this board does not allow — by
     // another name (meboard.sortableWithin).
@@ -814,19 +790,24 @@ export function MeBoard({
     if (card.itemId === parentId || subtaskParent(card) === parentId) {
       return;
     }
-    const prev: Partial<CardModel> = { parent: card.parent };
     patchCard(card.itemId, { parent: parentId });
-    autoExpanded.current = null; // the drop keeps the target unfolded
     setExpandedSubs((cur) => new Set(cur).add(parentId));
+    // Dropped on the parent itself, the card goes in as its LAST subtask
+    // (S22): subtasks are drawn in the board's order, and a re-parent alone
+    // leaves the card's place wherever it stood. The parent and the place
+    // are ONE request — one commit, and nothing half-done if it fails.
+    const last = lastSubtaskOf(board.cards, parentId, card.itemId);
+    if (last) {
+      const ids = board.cards.map((c) => c.itemId).filter((id) => id !== card.itemId);
+      ids.splice(ids.indexOf(last) + 1, 0, card.itemId);
+      reorderCards(ids);
+    }
     void provider
-      .patchCard(card.itemId, { parent: parentId })
-      .then((c) => {
-        addCard(c);
-        reload();
-      })
+      .moveTo(card.itemId, last ? { after: last, parent: parentId } : { parent: parentId })
+      .then(() => reload())
       .catch((err: unknown) => {
-        patchCard(card.itemId, prev);
         onError(errMessage(err));
+        reload();
       });
   };
 
@@ -1448,6 +1429,11 @@ export function MeBoard({
     if (id && isPlanRow(id) && expandedPlans.has(id)) {
       planFolded.current = id;
       togglePlan(id);
+    } else if (id === null && planFolded.current) {
+      // Let go with no drop (Escape, its own place): it unfolds where it is.
+      const back = planFolded.current;
+      planFolded.current = null;
+      setExpandedPlans((cur) => new Set(cur).add(back));
     }
   };
 
@@ -1576,9 +1562,11 @@ export function MeBoard({
     void (async () => {
       try {
         if (pd) {
-          await provider.patchCard(card.itemId, { parent: pd.parent });
+          // The plan item and the place in it: ONE request (S22).
+          await provider.moveTo(card.itemId, { ...placeIn(band, card.itemId, order), parent: pd.parent });
+        } else {
+          await persistPlace(card.itemId, band, order);
         }
-        await persistPlace(card.itemId, band, order);
         if (pd) {
           reload();
         }
@@ -1589,7 +1577,7 @@ export function MeBoard({
     })();
   };
 
-  // A card dropped on a head's middle band joins that plan item.
+  // A card dropped on a head's right part joins that plan item.
   const handleGroupedJoin = (card: CardModel, rowId: string) => {
     const pd = planDrop(card, rowId, plan.current.heads);
     if (!pd || isPlanRow(card.itemId)) {
@@ -1606,7 +1594,7 @@ export function MeBoard({
       });
   };
 
-  // A head's middle band takes a task that may change its plan item, in the
+  // A head's right part takes a task that may change its plan item, in the
   // same band: not a review card (its place is its task's), not a head.
   const canJoinPlan = (active: CardModel, target: CardModel) => {
     const h = plan.current.heads.get(target.itemId);
@@ -1617,6 +1605,13 @@ export function MeBoard({
       h.head.uid !== (parentGroupOf(active)?.uid ?? "") &&
       sortableWithin(active.zone ?? "gray", h.zone)
     );
+  };
+  // A place among a group's cards takes any task of the same band: the
+  // drop changes its plan item where it may (grouping.planDrop — never a
+  // review card's) and only reorders it where it may not.
+  const canSitInPlan = (active: CardModel, target: CardModel) => {
+    const h = plan.current.heads.get(target.itemId);
+    return !!h && !isPlanRow(active.itemId) && sortableWithin(active.zone ?? "gray", h.zone);
   };
 
   // A row of the grouped board: a group's head (with its add-a-task form
@@ -1738,7 +1733,6 @@ export function MeBoard({
       optimistic.parent = parentTo ?? undefined;
       patch.parent = parentTo ?? "";
       if (parentTo) {
-        autoExpanded.current = null; // the drop keeps the target unfolded
         setExpandedSubs((cur) => new Set(cur).add(parentTo as string));
       }
     }
@@ -1761,19 +1755,22 @@ export function MeBoard({
     // group would otherwise anchor on another group's tail — a card whose
     // global position may be past the visible neighbour below.
     const entryIds = g.find((x) => x.ids.includes(card.itemId))?.ids ?? [];
-    const at = entryIds.indexOf(card.itemId);
-    const afterId = afterIdFor(order, card.itemId);
+    const place = placeIn(entryIds, card.itemId, order);
     void (async () => {
       try {
-        if (Object.keys(patch).length > 0) {
-          await provider.patchCard(card.itemId, patch);
-        }
-        if (at > 0) {
-          await provider.moveCard(card.itemId, entryIds[at - 1]);
-        } else if (at === 0 && entryIds.length > 1) {
-          await provider.moveCardBefore(card.itemId, entryIds[1]);
+        if (Object.keys(patch).length === 1 && patch.parent !== undefined) {
+          // A new parent and the place under it: ONE request, one commit
+          // (S22) — never a parent written and its place lost.
+          await provider.moveTo(card.itemId, { ...place, parent: patch.parent });
         } else {
-          await provider.moveCard(card.itemId, afterId);
+          // With the cell's person or band as well, the PATCH keeps its
+          // order (the parent, then the people — S8), and the move follows.
+          if (Object.keys(patch).length > 0) {
+            await provider.patchCard(card.itemId, patch);
+          }
+          await ("before" in place
+            ? provider.moveCardBefore(card.itemId, place.before)
+            : provider.moveCard(card.itemId, place.after));
         }
         if (parentChanged) {
           reload();
@@ -2061,7 +2058,6 @@ export function MeBoard({
         setExpandedSubs((cur) => new Set(cur).add(c.itemId));
         setAddingSub(c.itemId);
       }}
-      groupTarget={groupHover === card.itemId}
     />
   );
 
@@ -2237,11 +2233,12 @@ export function MeBoard({
               // and does not move; the rest of the board is live work (the
               // provider draws the same line — see frozenProvider).
               isRecord={(c) => !!c.asOf}
+              hasSubtasks={(c) => !groupByParent && (childrenOf.get(c.itemId) ?? []).length > 0}
               onDrop={groupByParent ? handleGroupedDrop : handleDrop}
               onGroupDrop={groupByParent ? handleGroupedJoin : handleGroup}
-              onHoverCard={setGroupHover}
               onDragActiveCard={groupByParent ? handlePlanDragActive : handleDragActive}
               canGroup={groupByParent ? canJoinPlan : canGroup}
+              canNest={groupByParent ? canSitInPlan : canGroup}
               parentOf={groupByParent ? (c) => plan.current.parent.get(c.itemId) : undefined}
               // A drag reorders inside a zone and does not carry work into
               // another: the zone is the lead's statement of how the work
@@ -2249,20 +2246,6 @@ export function MeBoard({
               // placeholder never opens a gap the drop would refuse.
               canMoveTo={(_c, from, to) => sortableWithin(from.zone, to.zone)}
               renderCard={(card) => (groupByParent ? renderGroupedRow(card) : withSubs(card, renderMeCard(card)))}
-              renderOverlay={(card) => isPlanRow(card.itemId) ? renderGroupedRow(card) : (
-                <Card
-                  card={card}
-                  record={!!card.asOf}
-                  onLoadLinks={loadCardLinks}
-                  selected={false}
-                  onSelect={() => {}}
-                  onProgress={() => {}}
-                  onDelete={() => {}}
-                  onStage={() => {}}
-                  onInProgress={() => {}}
-                  onOpen={() => {}}
-                />
-              )}
               renderGap={(group, at) => {
                 // The insert "+" in the gaps of the ONE band the Me board adds
                 // in, the unplanned one (insertgap.gapsInZone): the card

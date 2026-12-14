@@ -81,3 +81,37 @@ export function subtaskShows(c: SubtaskLike, ctx: DayContext): boolean {
   }
   return true;
 }
+
+/** lastSubtaskOf is the last of a parent's subtasks in the board's order
+ *  (the order they are drawn in), other than `except` — the card a drop on
+ *  a folded parent is moved right after, so it lands as the last subtask
+ *  (S22). Null when the parent has no other: the card is its first. */
+export function lastSubtaskOf(
+  cards: readonly Pick<Card, "itemId" | "parent">[],
+  parent: string,
+  except: string,
+): string | null {
+  let last: string | null = null;
+  for (const c of cards) {
+    if (c.parent === parent && c.itemId !== except) {
+      last = c.itemId;
+    }
+  }
+  return last;
+}
+
+/** maySubtaskUnder reports whether a drag onto `target`'s right part may
+ *  take `active` as its subtask on the Me and Team boards: one level deep
+ *  (the target is no subtask, the card has no subtasks of its own —
+ *  `activeHasChildren`), not under the parent it already has, and never a
+ *  REVIEW card — its place is its task's, and a parent written on it is
+ *  redirected to that task (boardservice.Relink), so the drop moved the
+ *  original card instead. */
+export function maySubtaskUnder(active: Card, target: Card, activeHasChildren: boolean): boolean {
+  return (
+    !active.reviewOf &&
+    !isSubtask(target) &&
+    target.itemId !== subtaskParent(active) &&
+    !activeHasChildren
+  );
+}

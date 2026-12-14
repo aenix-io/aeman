@@ -30,8 +30,8 @@ import { bornCustomers, customerPasses, placerOf, sprintTeamOf } from "../owners
 import { useKeptCreated } from "../keptcreated";
 import { SprintChoiceDialog } from "./SprintChoiceDialog";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
-import { globalOrderFromGroups, afterIdFor } from "./dndOrder";
-import { isSubtask, subtaskParent, subtaskShows } from "../subtasks";
+import { globalOrderFromGroups, afterIdFor, placeIn } from "./dndOrder";
+import { isSubtask, lastSubtaskOf, maySubtaskUnder, subtaskParent, subtaskShows } from "../subtasks";
 import { expandRows, groupedRows, isPlanRow, parentGroupOf, planDrop, planRowUid, reassignable, blockAnchor, type PlanRow } from "../grouping";
 import { counterpartOf } from "../counterpart";
 import { ParentGroupHead, type GroupAssign } from "./ParentGroupHead";
@@ -165,9 +165,8 @@ export function TeamBoard({
   const [removeChoice, setRemoveChoice] = useState<CardModel | null>(null);
   const [sprintMenuOpen, setSprintMenuOpen] = useState(false);
   const sprintRef = useRef<HTMLDivElement | null>(null);
-  // Subtask UI state: manually expanded parents, the card a drag would group
-  // under (its middle band is hovered — the card highlights), and the parent
-  // whose add-subtask form is open (the + button flow).
+  // Subtask UI state: manually expanded parents, and the parent whose
+  // add-subtask form is open (the + button flow).
   const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set());
   // "Group by plan": the groups unfolded (folded by default) and the one
   // whose add-a-task form is open, by head row id (grouping.planRowId).
@@ -189,7 +188,6 @@ export function TeamBoard({
   useEffect(() => {
     onPresence?.(selectedCardId ?? (selectedPlan ? planRowUid(selectedPlan) || null : null));
   }, [selectedCardId, selectedPlan]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [groupHover, setGroupHover] = useState<string | null>(null);
   const [addingSub, setAddingSub] = useState<string | null>(null);
   // A create on a day ahead of the team's current sprint waits here for the
   // lead's current-vs-next-sprint choice (null = no dialog open).
@@ -452,26 +450,6 @@ export function TeamBoard({
   };
 
 
-  // A drag parked on a collapsed parent unfolds it so the drop target is
-  // visible; when the drag leaves, it folds back (manual expands stay).
-  const autoExpanded = useRef<string | null>(null);
-  useEffect(() => {
-    const id = groupHover;
-    const prev = autoExpanded.current;
-    if (prev && prev !== id) {
-      autoExpanded.current = null;
-      setExpandedSubs((cur) => {
-        const next = new Set(cur);
-        next.delete(prev);
-        return next;
-      });
-    }
-    if (id && (childrenOf.get(id) ?? []).length > 0 && !expandedSubs.has(id)) {
-      autoExpanded.current = id;
-      setExpandedSubs((cur) => new Set(cur).add(id));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupHover]);
 
   const cellCards = (engineer: string, zone: ZoneKey): CardModel[] =>
     filteredCards.filter((c) => {
@@ -546,7 +524,10 @@ export function TeamBoard({
       planFolded.current = id;
       togglePlan(id);
     } else if (id === null && planFolded.current) {
+      // Let go with no drop (Escape, its own place): it unfolds where it is.
+      const back = planFolded.current;
       planFolded.current = null;
+      setExpandedPlans((cur) => new Set(cur).add(back));
     }
   };
 
@@ -698,7 +679,7 @@ export function TeamBoard({
     });
   };
 
-  // A card dropped on a head's middle band joins that plan item, in the head's
+  // A card dropped on a head's right part joins that plan item, in the head's
   // cell — the way a card dropped on a task becomes its subtask.
   const handleGroupedJoin = (card: CardModel, rowId: string) => {
     const h = plan.current.heads.get(rowId);
@@ -733,13 +714,18 @@ export function TeamBoard({
       });
   };
 
-  // A head's middle band takes a task that may change its plan item: not a
+  // A head's right part takes a task that may change its plan item: not a
   // review card (its place is its task's), not a head.
   const canJoinPlan = (active: CardModel, target: CardModel) =>
     isPlanRow(target.itemId) &&
     !isPlanRow(active.itemId) &&
     !active.reviewOf &&
     plan.current.heads.get(target.itemId)?.head.uid !== (parentGroupOf(active)?.uid ?? "");
+  // A place among a group's cards takes any task: the drop changes its plan
+  // item where it may (grouping.planDrop — never a review card's) and moves
+  // it to the cell either way.
+  const canSitInPlan = (active: CardModel, target: CardModel) =>
+    isPlanRow(target.itemId) && !isPlanRow(active.itemId);
 
   const handleDrop = ({
     card,
@@ -764,7 +750,6 @@ export function TeamBoard({
       optimistic.parent = parentTo ?? undefined;
       patch.parent = parentTo ?? "";
       if (parentTo) {
-        autoExpanded.current = null; // the drop keeps the target unfolded
         setExpandedSubs((cur) => new Set(cur).add(parentTo as string));
       }
     }
@@ -786,19 +771,22 @@ export function TeamBoard({
     // cell would otherwise anchor on another cell's tail — a card whose
     // global position may be past the visible neighbour below.
     const entryIds = g.find((x) => x.ids.includes(card.itemId))?.ids ?? [];
-    const at = entryIds.indexOf(card.itemId);
-    const afterId = afterIdFor(order, card.itemId);
+    const place = placeIn(entryIds, card.itemId, order);
     void (async () => {
       try {
-        if (Object.keys(patch).length > 0) {
-          await provider.patchCard(card.itemId, patch);
-        }
-        if (at > 0) {
-          await provider.moveCard(card.itemId, entryIds[at - 1]);
-        } else if (at === 0 && entryIds.length > 1) {
-          await provider.moveCardBefore(card.itemId, entryIds[1]);
+        if (Object.keys(patch).length === 1 && patch.parent !== undefined) {
+          // A new parent and the place under it: ONE request, one commit
+          // (S22) — never a parent written and its place lost.
+          await provider.moveTo(card.itemId, { ...place, parent: patch.parent });
         } else {
-          await provider.moveCard(card.itemId, afterId);
+          // With the cell's person or band as well, the PATCH keeps its
+          // order (the parent, then the people — S8), and the move follows.
+          if (Object.keys(patch).length > 0) {
+            await provider.patchCard(card.itemId, patch);
+          }
+          await ("before" in place
+            ? provider.moveCardBefore(card.itemId, place.before)
+            : provider.moveCard(card.itemId, place.after));
         }
         if (parentChanged) {
           reload();
@@ -830,11 +818,9 @@ export function TeamBoard({
 
   // A card may take the dragged card as a subtask unless depth would exceed
   // one level (the target is already a subtask, or the dragged card has its
-  // own subtasks) — the middle-band group drop only offers valid targets.
+  // own subtasks) — a drop onto a card's right part only offers valid targets.
   const canGroup = (active: CardModel, target: CardModel) =>
-    !isSubtask(target) &&
-    target.itemId !== subtaskParent(active) &&
-    !(childrenOf.get(active.itemId) ?? []).length;
+    maySubtaskUnder(active, target, (childrenOf.get(active.itemId) ?? []).length > 0);
 
   // itemId → card, for resolving a drop's neighbours.
   const cardsById = useMemo(
@@ -867,19 +853,24 @@ export function TeamBoard({
     if (card.itemId === parentId || subtaskParent(card) === parentId) {
       return;
     }
-    const prev: Partial<CardModel> = { parent: card.parent };
     patchCard(card.itemId, { parent: parentId });
-    autoExpanded.current = null; // the drop keeps the target unfolded
     setExpandedSubs((cur) => new Set(cur).add(parentId));
+    // Dropped on the parent itself, the card goes in as its LAST subtask
+    // (S22): subtasks are drawn in the board's order, and a re-parent alone
+    // leaves the card's place wherever it stood. The parent and the place
+    // are ONE request — one commit, and nothing half-done if it fails.
+    const last = lastSubtaskOf(board.cards, parentId, card.itemId);
+    if (last) {
+      const ids = board.cards.map((c) => c.itemId).filter((id) => id !== card.itemId);
+      ids.splice(ids.indexOf(last) + 1, 0, card.itemId);
+      reorderCards(ids);
+    }
     void provider
-      .patchCard(card.itemId, { parent: parentId })
-      .then((c) => {
-        addCard(c);
-        reload();
-      })
+      .moveTo(card.itemId, last ? { after: last, parent: parentId } : { parent: parentId })
+      .then(() => reload())
       .catch((err: unknown) => {
-        patchCard(card.itemId, prev);
         onError(errMessage(err));
+        reload();
       });
   };
 
@@ -991,7 +982,6 @@ export function TeamBoard({
         setExpandedSubs((cur) => new Set(cur).add(c.itemId));
         setAddingSub(c.itemId);
       }}
-      groupTarget={groupHover === card.itemId}
     />
   );
 
@@ -2109,28 +2099,14 @@ export function TeamBoard({
       <SortableBoard<TeamMeta>
         groups={groups}
         isRecord={(c) => !!c.asOf}
+        hasSubtasks={(c) => !groupByParent && (childrenOf.get(c.itemId) ?? []).length > 0}
         onDrop={groupByParent ? handleGroupedDrop : handleDrop}
         onGroupDrop={groupByParent ? handleGroupedJoin : handleGroup}
-        onHoverCard={setGroupHover}
         onDragActiveCard={groupByParent ? handlePlanDragActive : handleDragActive}
         canGroup={groupByParent ? canJoinPlan : canGroup}
+        canNest={groupByParent ? canSitInPlan : canGroup}
         renderCard={(card) => (groupByParent ? renderGroupedRow(card) : withSubs(card, renderGridCard(card)))}
         parentOf={groupByParent ? (c) => plan.current.parent.get(c.itemId) : undefined}
-          renderOverlay={(card) => isPlanRow(card.itemId) ? renderGroupedRow(card) : (
-            <Card
-              card={card}
-              record={!!card.asOf}
-              selectedBy={selectedByFor(card)}
-              onLoadLinks={loadCardLinks}
-              selected={false}
-              onSelect={() => {}}
-              onProgress={() => {}}
-              onDelete={() => {}}
-              onStage={() => {}}
-              onInProgress={() => {}}
-              onOpen={() => {}}
-            />
-          )}
           renderGap={(group, at) => {
             // The insert "+" in every gap of a cell (insertgap.ts): the card
             // typed there is the cell's — its person, its band — and lands
