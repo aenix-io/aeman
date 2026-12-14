@@ -2970,3 +2970,88 @@ func (f *fakeBackend) DeleteCustomer(_ context.Context, _ board.Board, id string
 	}
 	return nil
 }
+
+// D23 — deleting the NEWEST copy of a recurrent card ends its series: the
+// copies left behind in past sprints are finished history, not reseed
+// sources. Before, the carry-over after the delete found no newer copy of an
+// old resting one and reseeded it, so a deleted monthly card came back on the
+// next carry-over, week after week.
+func TestDeletingTheNewestRecurrentCopyEndsItsSeries(t *testing.T) {
+	today := board.TodayIso()
+	anchor := board.AddDays(today, -60) // long due
+	old := board.AddDays(today, -1)
+	seed := func() *fakeBackend {
+		return newFake([]board.Card{
+			{ItemID: "m1", Team: "alpha", SprintStart: anchor, Stage: board.StageRecurrent,
+				Progress: 100, Recurrence: board.RecurrenceMonth, Title: "monthly invoice"},
+			{ItemID: "m2", Team: "alpha", SprintStart: old, Stage: board.StageRecurrent,
+				Recurrence: board.RecurrenceMonth, Title: "monthly invoice"},
+			// Another series of the same team stays alive.
+			{ItemID: "o1", Team: "alpha", SprintStart: anchor, Stage: board.StageRecurrent,
+				Progress: 100, Recurrence: board.RecurrenceMonth, Title: "other invoice"},
+		}, map[string]board.SprintState{"alpha": {Current: old}})
+	}
+	for name, del := range map[string]func(*Service) error{
+		"DeleteCard": func(s *Service) error { return s.DeleteCard(ctx, "acme", "m2") },
+		"the × off the Team board": func(s *Service) error {
+			return s.Remove(ctx, "acme", "m2", board.ViewTeam, OffBoard)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := seed()
+			svc := f2svc(f)
+			if err := del(svc); err != nil {
+				t.Fatal(err)
+			}
+			if c := f.get("m1"); c.Recurrence != "" || c.Stage == board.StageRecurrent {
+				t.Fatalf("the resting copy still recurs: %+v", c)
+			}
+			rep, err := svc.CarryOver(ctx, "acme", "alpha", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep.Reseeded != 1 || len(f.creates) != 1 || f.creates[0].Title != "other invoice" {
+				t.Fatalf("only the other series reseeds; rep=%+v creates=%+v", rep, f.creates)
+			}
+		})
+	}
+}
+
+// D23 — deleting an OLD copy of a series that has a newer one is deleting
+// history: the series goes on from its newest copy.
+func TestDeletingAnOldRecurrentCopyKeepsTheSeries(t *testing.T) {
+	today := board.TodayIso()
+	f := newFake([]board.Card{
+		{ItemID: "m1", Team: "alpha", SprintStart: board.AddDays(today, -60), Stage: board.StageRecurrent,
+			Progress: 100, Recurrence: board.RecurrenceMonth, Title: "monthly invoice"},
+		{ItemID: "m2", Team: "alpha", SprintStart: board.AddDays(today, -40), Stage: board.StageRecurrent,
+			Progress: 100, Recurrence: board.RecurrenceMonth, Title: "monthly invoice"},
+	}, map[string]board.SprintState{"alpha": {Current: board.AddDays(today, -1)}})
+	if err := f2svc(f).DeleteCard(ctx, "acme", "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.get("m2"); c.Recurrence != board.RecurrenceMonth || c.Stage != board.StageRecurrent {
+		t.Fatalf("the newest copy lost its cycle: %+v", c)
+	}
+}
+
+// D23 — a newer copy of the series that LEFT the recurrent stage (finished as
+// done, refused, …) still supersedes the old resting copy: the old one is
+// history whatever became of the newer.
+func TestANewerCopyOffTheRecurrentStageStillSupersedes(t *testing.T) {
+	today := board.TodayIso()
+	old := board.AddDays(today, -1)
+	f := newFake([]board.Card{
+		{ItemID: "m1", Team: "alpha", SprintStart: board.AddDays(today, -60), Stage: board.StageRecurrent,
+			Progress: 100, Recurrence: board.RecurrenceMonth, Title: "monthly invoice"},
+		{ItemID: "m2", Team: "alpha", SprintStart: old, Stage: board.StageDone,
+			Progress: 100, Title: "monthly invoice"},
+	}, map[string]board.SprintState{"alpha": {Current: old}})
+	rep, err := f2svc(f).CarryOver(ctx, "acme", "alpha", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Reseeded != 0 || len(f.creates) != 0 {
+		t.Fatalf("the old copy is history; rep=%+v creates=%+v", rep, f.creates)
+	}
+}
