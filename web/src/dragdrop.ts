@@ -27,7 +27,7 @@ export const DRAG_SLOP = 4;
 /** Where across a row its RIGHT part begins, as a fraction of its width:
  *  held there, the card goes UNDER that row — the reach to the right that
  *  has always meant "make it a subtask" on these boards. */
-export const INTO_LINE = 0.6;
+export const INTO_LINE = 0.4;
 
 /** How far, as a fraction of a row's width, the pointer must go past
  *  INTO_LINE before an aim held on one side of it changes to the other. */

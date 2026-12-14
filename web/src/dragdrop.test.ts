@@ -61,9 +61,11 @@ describe("aiming a drag on the Me and Team boards", () => {
     expect(aimAt([g], right(0.3), yIn(g, "b", 0.55), null, always)).toEqual({ group: "z", row: "b", zone: "after" });
   });
 
-  it("puts the line between the two at three fifths of the row's width", () => {
-    expect(aimAt([g], right(INTO_LINE - 0.01), yIn(g, "b", 0.2), null, always)?.zone).toBe("before");
-    expect(aimAt([g], right(INTO_LINE + 0.01), yIn(g, "b", 0.2), null, always)?.zone).toBe("into");
+  it("puts the line between the two at two fifths of the row's width: the left 40% places, the right 60% nests", () => {
+    expect(INTO_LINE).toBe(0.4);
+    expect(aimAt([g], right(0.39), yIn(g, "b", 0.2), null, always)?.zone).toBe("before");
+    expect(aimAt([g], right(0.41), yIn(g, "b", 0.2), null, always)?.zone).toBe("into");
+    expect(aimAt([g], right(0.5), yIn(g, "b", 0.8), null, always)?.zone).toBe("into");
   });
 
   it("has no right part on a row that takes nothing under it: halves across the whole width", () => {
