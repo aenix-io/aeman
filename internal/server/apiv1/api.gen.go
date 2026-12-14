@@ -939,11 +939,11 @@ type SendToReviewBody struct {
 	Day      *string `json:"day,omitempty"`
 	Reviewer *string `json:"reviewer,omitempty"`
 
-	// Zone Where the review card stands; empty is the unplanned band, which is where the asking belongs.
+	// Zone Where the review card stands; empty is the planned band when the reviewed card is planned, and the unplanned band otherwise.
 	Zone *SendToReviewBodyZone `json:"zone,omitempty"`
 }
 
-// SendToReviewBodyZone Where the review card stands; empty is the unplanned band, which is where the asking belongs.
+// SendToReviewBodyZone Where the review card stands; empty is the planned band when the reviewed card is planned, and the unplanned band otherwise.
 type SendToReviewBodyZone string
 
 // Sprint A team's sprint pointer; the empty team is the no-team group.

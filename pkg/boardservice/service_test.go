@@ -2970,3 +2970,46 @@ func (f *fakeBackend) DeleteCustomer(_ context.Context, _ board.Board, id string
 	}
 	return nil
 }
+
+// R8 (amended 2026-12-14) — a review lands in green when the task it reviews
+// is planned (green), and in the reviewer's unplanned band otherwise: a red
+// task's review is not red for the reviewer. Both doors that place a review
+// on somebody: sending it to a named reviewer, and taking it out of the
+// backlog (Take, or own with a person).
+func TestAReviewOfAPlannedTaskLandsInGreen(t *testing.T) {
+	today := board.TodayIso()
+	for _, tc := range []struct {
+		task, want board.ZoneKey
+	}{
+		{board.ZoneGreen, board.ZoneGreen},
+		{board.ZoneRed, board.ZoneYellow},
+		{board.ZoneYellow, board.ZoneYellow},
+		{board.ZoneGray, board.ZoneYellow},
+	} {
+		t.Run("sent to a reviewer from "+string(tc.task), func(t *testing.T) {
+			f := newFake([]board.Card{{ItemID: "orig", Title: "ship it", Team: "alpha", Zone: tc.task,
+				Assignees: []string{"bob"}, SprintStart: today}},
+				map[string]board.SprintState{"alpha": {Current: today}})
+			if _, err := f2svc(f).SendToReview(WithActor(ctx, "bob"), "acme", "orig", "carol", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.creates[0].Zone; got != tc.want {
+				t.Fatalf("review zone = %q, want %q", got, tc.want)
+			}
+		})
+		t.Run("taken out of the backlog from "+string(tc.task), func(t *testing.T) {
+			f := newFake([]board.Card{
+				{ItemID: "orig", Title: "ship it", Team: "alpha", Zone: tc.task, Stage: board.StageReview,
+					Progress: 50, Assignees: []string{"bob"}, SprintStart: today},
+				{ItemID: "rev", Title: "review: ship it", Team: "alpha", ReviewOf: "orig",
+					Zone: board.ZoneGray, Parked: true},
+			}, map[string]board.SprintState{"alpha": {Current: today}})
+			if err := f2svc(f).Take(WithActor(ctx, "carol"), "acme", "rev"); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.get("rev").Zone; got != tc.want {
+				t.Fatalf("review zone = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -58,6 +58,7 @@ import { InsertGap } from "./InsertGap";
 import { cellGaps, gapAnchor, gapsInZone } from "../insertgap";
 import { insertedOrder, type Anchor } from "../backlogboard";
 import { mayRefuse, mayRemove, sortableWithin } from "../meboard";
+import { reviewZone } from "../reviewzone";
 import { Dropdown } from "./Dropdown";
 import { FilterSelect } from "./FilterSelect";
 import { ViewToggle } from "./ViewToggle";
@@ -1320,7 +1321,7 @@ export function MeBoard({
     const prev = reviewCard.assignees;
     patchCard(reviewCard.itemId, { assignees: [login] });
     void provider
-      .sendToReview(card.itemId, login, selectedDate, "yellow")
+      .sendToReview(card.itemId, login, selectedDate, reviewZone(card.zone))
       .then((updated) => {
         addCard(updated);
         // Re-sending a passed card to the same reviewer reactivates their
@@ -1336,13 +1337,14 @@ export function MeBoard({
   };
 
   // Send a card to review: one action — the server creates the linked review
-  // card and puts the original on the review stage. From the Me board the
-  // review card lands in the reviewer's unplanned zone: for them it popped up
-  // during the day. Both effects are mirrored optimistically; the re-list
-  // converges the original's server-side state.
+  // card and puts the original on the review stage. The review card lands in
+  // green when the card is planned (green), else in the reviewer's unplanned
+  // zone: for them it popped up during the day (reviewzone.ts, R8). Both
+  // effects are mirrored optimistically; the re-list converges the original's
+  // server-side state.
   const handleSendToReview = (card: CardModel, reviewerLogin: string) => {
     const team = card.team ?? null;
-    const zone: ZoneKey = "yellow";
+    const zone: ZoneKey = reviewZone(card.zone);
     // The sprint of the team the card stands under (O13).
     const sprintStart = currentSprint(board, sprintTeamOf(card, board.cards)) ?? selectedDate;
     const title = `review: ${card.title}`;

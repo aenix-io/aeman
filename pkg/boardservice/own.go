@@ -94,7 +94,7 @@ func unplanned(c board.Card) bool { return !board.InWork(c) }
 // menu does, SetDates and SetZone are the pane's own). Planned, not
 // unplanned: work taken from a backlog is work somebody planned, not
 // something that turned up today (owner, 2026-11-08). A review card is
-// takeReview's and keeps the unplanned band.
+// takeReview's, in the band its task's review belongs in (board.ReviewZone).
 func (s *Service) ownByPerson(ctx context.Context, boardID string, b board.Board, card board.Card, team, person string) error {
 	if unplanned(card) {
 		// SetDates takes it out of its backlog on the way (takenIntoWork).
