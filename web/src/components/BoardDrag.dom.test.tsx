@@ -127,6 +127,31 @@ describe("a drag on the day boards, driven by the pointer", () => {
     expect(document.body.classList.contains("board-dragging")).toBe(false);
   });
 
+  // Reported on the live board (2026-12-14): a card lifted and not moved yet
+  // vanished — taken out of the list with no landing card drawn anywhere.
+  // Where no drop would happen (not moved yet, its own place, a place it may
+  // not go), the landing card stands at the card's own place: let go there,
+  // it comes back to it, as on the Backlog.
+  it("shows the landing card at the card's own place as soon as it is lifted, and drops nothing there", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ z: [card("a"), card("b"), card("c")] })} onDrop={onDrop} />);
+    // Taken by its top: once it is out of the list, the pointer stands over
+    // the top of the next card — the card's own place, where no drop happens.
+    const p = at("b", 0.2);
+    act(() => {
+      document.querySelector('[data-drag-row="b"]')!.dispatchEvent(pointer("pointerdown", p.x, p.y));
+    });
+    moveTo(p.x + 6, p.y);
+    const ghost = document.querySelector("[data-drag-ghost]");
+    expect(ghost).not.toBeNull();
+    const rowA = document.querySelector('[data-drag-row="a"]')!;
+    const rowC = document.querySelector('[data-drag-row="c"]')!;
+    expect(rowA.compareDocumentPosition(ghost!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ghost!.compareDocumentPosition(rowC) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    release(p.x + 6, p.y);
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
   it("leaves nothing running when the board goes away between the press and the drag", () => {
     const onDrop = vi.fn();
     draw(<Plain groups={groupsOf({ z: [card("a"), card("b")] })} onDrop={onDrop} />);

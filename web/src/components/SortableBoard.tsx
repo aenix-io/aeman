@@ -55,6 +55,28 @@ function landingOf(drop: Drop | null, groups: readonly { key: string; ids: reado
   return { group: drop.group, before: held[drop.index] ?? null, nested: drop.under !== null };
 }
 
+/** homeOf is the landing card at the card's OWN place — where it comes back
+ *  to when let go without a drop: lifted and not moved yet, held over its
+ *  own place, or over a place it may not go. The card is taken out of the
+ *  list, so without it the lifted card would vanish with nothing drawn
+ *  (reported 2026-12-14); the Backlog shows its landing card from the lift
+ *  on, too. Before the next row that is not the card's own subtask (they
+ *  are folded away with it), at the subtask indent when it is a subtask. */
+function homeOf(
+  groups: readonly { key: string; ids: readonly string[] }[],
+  from: string,
+  active: string,
+  parentOf: (id: string) => string | undefined,
+): LandingAt | null {
+  const ids = groups.find((g) => g.key === from)?.ids ?? [];
+  const at = ids.indexOf(active);
+  if (at < 0) {
+    return null;
+  }
+  const before = ids.slice(at + 1).find((id) => parentOf(id) !== active) ?? null;
+  return { group: from, before, nested: parentOf(active) !== undefined };
+}
+
 const sameLanding = (a: LandingAt | null, b: LandingAt | null) =>
   a === b || (!!a && !!b && a.group === b.group && a.before === b.before && a.nested === b.nested);
 
@@ -410,7 +432,7 @@ export function SortableBoard<Meta>({
     const drop = resolveDrop(f.aim, ctx);
     f.drop = drop;
     setOverGroup(drop?.group ?? null);
-    const next = landingOf(drop, ctx.groups, f.lift.id);
+    const next = landingOf(drop, ctx.groups, f.lift.id) ?? homeOf(ctx.groups, f.lift.from, f.lift.id, ctx.parentOf);
     setLandingAt((cur) => (sameLanding(cur, next) ? cur : next));
   };
 
@@ -544,6 +566,10 @@ export function SortableBoard<Meta>({
         window.addEventListener("scroll", f.onScroll, true);
         f.frame = requestAnimationFrame(() => edgeScroll(f));
         setLift(l);
+        // The landing card stands at the card's own place from the lift on,
+        // before the pointer has named any other.
+        const ctx = context(l);
+        setLandingAt(homeOf(ctx.groups, l.from, l.id, ctx.parentOf));
         live.current.onDragActiveCard?.(id);
       },
       move: (p) => {

@@ -399,3 +399,14 @@ describe("the Backlog's filters", () => {
     expect(html).not.toContain("For nobody");
   });
 });
+
+// The landing card is drawn inside the slot of the row it stands before (and
+// at the top of a run in Plans), where the list's own gap does not reach: it
+// keeps that gap below it itself, or it sat flush on the next card
+// (reported 2026-12-14).
+describe("the Backlog's landing card", () => {
+  it("keeps the list's gap below it inside a slot and a run", () => {
+    const css = readFileSync(fileURLToPath(new URL("../styles.css", import.meta.url)), "utf8");
+    expect(css).toMatch(/\.backlog-slot > \.backlog-card-landing,\s*\.backlog-run > \.backlog-card-landing \{\s*margin-bottom: 6px;/);
+  });
+});
