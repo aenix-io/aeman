@@ -10,6 +10,9 @@ import {
   type Aim,
   type DropContext,
   type GroupBox,
+  type Ghost,
+  boxesWithoutGhost,
+  pointerInBase,
 } from "./dragdrop";
 
 // The Me and Team boards' drag (S22). Nothing in the list moves while a card
@@ -315,5 +318,110 @@ describe("a press on a card: a click or a drag", () => {
     target.dispatchEvent(pointer("pointercancel", 0, 20));
     expect(h2.cancel).toHaveBeenCalledOnce();
     expect(h2.drop).not.toHaveBeenCalled();
+  });
+});
+
+// The landing card (S22): where a card would land is drawn as the card
+// itself, outlined, in its place among the rows — and it pushes the rows
+// below it down. The aim is read against the rows as they stand WITHOUT
+// it, or the rows it pushed would read as another place, which would move
+// it again: the target would flip back and forth under a still pointer.
+describe("aiming past the landing card", () => {
+  const g = group("z", ["a", "b", "c"], 0, 0, 200);
+  const SHIFT = ROW + GAP;
+  /** The landing card drawn at the top of `row` (pushing it down). */
+  const landingBefore = (row: string): Ghost => {
+    const top = rowAt(g, row).top;
+    return { top, bottom: top + ROW, left: 0, right: 200, shift: SHIFT };
+  };
+  /** The rows as drawn with the landing card before `row`. */
+  const drawn = (row: string): GroupBox => {
+    const at = rowAt(g, row).top;
+    const push = <T extends { top: number; bottom: number }>(b: T): T =>
+      b.top >= at ? { ...b, top: b.top + SHIFT, bottom: b.bottom + SHIFT } : b;
+    return { ...g, bottom: g.bottom + SHIFT, rows: g.rows.map(push) };
+  };
+
+  it("takes the pushed rows back to where they stood without it", () => {
+    expect(boxesWithoutGhost([drawn("b")], landingBefore("b"))).toEqual([g]);
+    expect(boxesWithoutGhost([drawn("b")], null)).toEqual([drawn("b")]);
+  });
+
+  it("moves only the column it stands in — a Team column beside is not pushed", () => {
+    const beside = group("bob", ["x", "y"], 0, 220);
+    expect(boxesWithoutGhost([drawn("b"), beside], landingBefore("b"))).toEqual([g, beside]);
+  });
+
+  it("reads a pointer below the landing card as that much higher, and one beside it as it is", () => {
+    const ghost = landingBefore("b");
+    expect(pointerInBase({ x: 10, y: ghost.top + SHIFT + 5 }, ghost)).toEqual({ x: 10, y: ghost.top + 5 });
+    expect(pointerInBase({ x: 10, y: ghost.top - 5 }, ghost)).toEqual({ x: 10, y: ghost.top - 5 });
+    expect(pointerInBase({ x: 300, y: ghost.top + SHIFT + 5 }, ghost)).toEqual({ x: 300, y: ghost.top + SHIFT + 5 });
+    expect(pointerInBase({ x: 10, y: 500 }, null)).toEqual({ x: 10, y: 500 });
+  });
+
+  it("holds the aim while the pointer is over the landing card itself", () => {
+    const ghost = landingBefore("b");
+    expect(pointerInBase({ x: 10, y: ghost.top + 3 }, ghost)).toBeNull();
+    expect(pointerInBase({ x: 10, y: ghost.top + SHIFT - 1 }, ghost)).toBeNull();
+  });
+
+  it("does not flip under a still pointer once the landing card has pushed the rows", () => {
+    // Aimed at b's top part: the landing card goes in before b, and b is
+    // pushed down under the pointer. Read against the drawn rows, the same
+    // pointer would now be over a's place / the landing card; read through
+    // pointerInBase against the rows without it, the aim stays.
+    const y = yIn(g, "b", 0.1);
+    const first = aimAt([g], 10, y, null, always);
+    expect(first).toEqual({ group: "z", row: "b", zone: "before" });
+    const ghost = landingBefore("b");
+    for (const py of [y, y + 10, y + SHIFT, y + SHIFT + 2]) {
+      const p = pointerInBase({ x: 10, y: py }, ghost);
+      const next = p ? aimAt(boxesWithoutGhost([drawn("b")], ghost), p.x, p.y, first, always) : first;
+      expect(next).toEqual(first);
+    }
+  });
+});
+
+// Into a parent: where among its subtasks the card lands is what the
+// landing card shows. An UNFOLDED parent's subtasks are rows to aim at, so
+// a drop lands at the exact place it was let go — its middle is the first
+// place under it; a FOLDED parent shows none, so a drop on it is appended
+// as its last subtask.
+describe("a drop under a parent lands where it was let go", () => {
+  const parents: Record<string, string> = { a1: "A", a2: "A" };
+  const ctx = (active: string): DropContext => ({
+    groups: [{ key: "z", ids: ["A", "a1", "a2", "B", "C"] }],
+    active,
+    parentOf: (id) => parents[id],
+    canNest: always,
+    canEnter: always,
+  });
+  const aim = (row: string, zone: Aim["zone"]): Aim => ({ group: "z", row, zone });
+
+  it("is the first subtask on the middle of an unfolded parent", () => {
+    expect(resolveDrop(aim("A", "into"), ctx("C"))).toEqual({ kind: "slot", group: "z", index: 1, under: "A", row: "A", edge: "bottom" });
+  });
+
+  it("is the place between two subtasks it was let go at", () => {
+    expect(resolveDrop(aim("a2", "before"), ctx("C"))).toMatchObject({ kind: "slot", index: 2, under: "A" });
+    expect(resolveDrop(aim("a1", "after"), ctx("C"))).toMatchObject({ kind: "slot", index: 2, under: "A" });
+  });
+
+  it("is after the last subtask when let go below it", () => {
+    expect(resolveDrop(aim("a2", "after"), ctx("C"))).toMatchObject({ kind: "slot", index: 3, under: "A" });
+  });
+
+  it("is appended as the last subtask of a folded parent", () => {
+    expect(resolveDrop(aim("B", "into"), ctx("C"))).toEqual({ kind: "into", group: "z", parent: "B" });
+  });
+
+  it("re-parents a subtask of another parent to the first place of an unfolded one", () => {
+    const two: DropContext = {
+      ...ctx("b1"),
+      groups: [{ key: "z", ids: ["A", "a1", "B", "b1"] }],
+      parentOf: (id) => ({ a1: "A", b1: "B" })[id],
+    };
+    expect(resolveDrop(aim("A", "into"), two)).toMatchObject({ kind: "slot", index: 1, under: "A" });
   });
 });

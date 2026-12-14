@@ -1,20 +1,22 @@
 // The Me and Team boards' drag (S22), and the press-to-drag gesture every
 // hand-rolled board drag shares (the Backlog's too).
 //
-// While a card is dragged NOTHING IN THE LIST MOVES. The rows are measured
-// when the drag begins — and again after a scroll or a redraw — and the
-// target is read off those boxes (aimAt), never off a layout the drag itself
-// drew. Where the card would land is a mark drawn over the rows (markOf): a
-// line in a gap, indented when the card would land as a subtask, or the
-// row it would go into, outlined. The previous drag reshuffled the list on
-// every row the pointer crossed, and the card under the pointer kept
-// sliding away from it — slow on a long board, and the shadow drifted.
+// While a card is dragged it stays in its place, dimmed, and the rest of
+// the list moves only to make room for one thing: the LANDING CARD, the card
+// in hand drawn outlined where it would come to rest (as on the Backlog).
+// The target is read off the rows as they stand WITHOUT that landing card
+// (boxesWithoutGhost, pointerInBase) — measured when the drag begins and
+// again after a scroll or a redraw — never off a layout the drag drew. The
+// previous drag reshuffled the list on every row the pointer crossed, and
+// the card under the pointer kept sliding away from it — slow on a long
+// board, and the shadow drifted.
 //
 // What a place means is the row it is next to (resolveDrop): before or
 // after a top-level row is top-level, before or after a subtask is a
 // sibling under the same parent, the middle of a row is INTO it (it becomes
-// that card's subtask) — so a subtask leaves its parent by being put next
-// to a top-level card, and moves to another parent by being dropped on it.
+// that card's subtask: the first one of an unfolded parent, the last of a
+// folded one) — so a subtask leaves its parent by being put next to a
+// top-level card, and moves to another parent by being dropped on it.
 
 import { AIM_SLACK, zoneOf } from "./strategy";
 
@@ -160,7 +162,17 @@ export function resolveDrop(aim: Aim | null, ctx: DropContext): Drop | null {
     if (aim.row === null || aim.row === active || aim.row === own || !ctx.canNest(aim.row)) {
       return null;
     }
-    return { kind: "into", group: aim.group, parent: aim.row };
+    // An unfolded parent's subtasks are rows of their own: its middle is
+    // the first place under it, a place like any other among them. Only a
+    // folded parent, whose subtasks are not drawn, takes the card at the end.
+    const i = ids.indexOf(aim.row);
+    const next = ids.slice(i + 1).find((id) => id !== active);
+    if (next === undefined || parentOf(next) !== aim.row) {
+      return { kind: "into", group: aim.group, parent: aim.row };
+    }
+    const from = origin?.key === aim.group ? ids.indexOf(active) : -1;
+    const index = from >= 0 && from <= i ? i : i + 1;
+    return { kind: "slot", group: aim.group, index, under: aim.row, row: aim.row, edge: "bottom" };
   }
   let at: number;
   let under: string | null;
@@ -265,6 +277,64 @@ export function markOf(drop: Drop | null, groups: readonly GroupBox[]): Mark | n
     top = below ? (r.bottom + below.top) / 2 : r.bottom + 2;
   }
   return { kind: "line", top, left: r.left + indent, right: r.right };
+}
+
+// ---- the landing card ----
+//
+// Where a card would land is drawn as the card itself, outlined, in its
+// place among the rows (the Backlog's Landing), and it pushes the rows below
+// it down by its height. The aim must not read those pushed rows: the place
+// they were pushed to would read as another target, which would move the
+// landing card again, and the target would flip under a still pointer. So
+// the rows are taken back to where they stand without it (boxesWithoutGhost)
+// and the pointer is read in that same frame (pointerInBase); over the
+// landing card itself the aim holds.
+
+/** The landing card as drawn, and how far it pushes what is below it (its
+ *  height and the gap after it). */
+export interface Ghost extends Box {
+  shift: number;
+}
+
+const sameColumn = (b: { left: number; right: number }, g: Ghost) => b.left < g.right && b.right > g.left;
+
+/** boxesWithoutGhost takes measured groups and rows back to where they
+ *  stand without the landing card: everything at or below its top in its
+ *  column (the Me board's bands, a Team person's cells) moves up by its
+ *  shift, and the group it stands in is that much shorter. */
+export function boxesWithoutGhost(groups: readonly GroupBox[], ghost: Ghost | null): GroupBox[] {
+  if (!ghost) {
+    return [...groups];
+  }
+  const up = <T extends { top: number; bottom: number; left: number; right: number }>(b: T): T =>
+    sameColumn(b, ghost) && b.top >= ghost.top ? { ...b, top: b.top - ghost.shift, bottom: b.bottom - ghost.shift } : b;
+  return groups.map((g) => {
+    const rows = g.rows.map(up);
+    if (!sameColumn(g, ghost)) {
+      return { ...g, rows };
+    }
+    if (g.top >= ghost.top) {
+      return { ...up(g), rows };
+    }
+    if (g.bottom > ghost.top) {
+      return { ...g, bottom: g.bottom - ghost.shift, rows };
+    }
+    return { ...g, rows };
+  });
+}
+
+/** pointerInBase reads the pointer in the frame of boxesWithoutGhost: below
+ *  the landing card in its column it is that much higher, elsewhere it is
+ *  as it is — and over the landing card itself it is nowhere new (null):
+ *  the aim holds. */
+export function pointerInBase(p: Point, ghost: Ghost | null): Point | null {
+  if (!ghost || p.x < ghost.left || p.x >= ghost.right || p.y < ghost.top) {
+    return p;
+  }
+  if (p.y < ghost.top + ghost.shift) {
+    return null;
+  }
+  return { x: p.x, y: p.y - ghost.shift };
 }
 
 // ---- the press ----
