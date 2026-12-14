@@ -1,4 +1,5 @@
 import { optimisticTitle } from "../links";
+import { reviewZone } from "../reviewzone";
 import { Fragment, type CSSProperties, type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cancelPendingCard,
@@ -1607,12 +1608,13 @@ export function TeamBoard({
   };
 
   // Send a card to review: one action — the server creates the linked review
-  // card (in the original's zone/team) and puts the original on the review
-  // stage. Both effects are mirrored optimistically; the re-list converges
-  // the original's server-side state.
+  // card (of the original's team, in its zone when the original is planned or
+  // urgent and in the unplanned zone otherwise — reviewzone.ts, R8) and puts the
+  // original on the review stage. Both effects are mirrored optimistically;
+  // the re-list converges the original's server-side state.
   const handleSendToReview = (card: CardModel, reviewerLogin: string) => {
     const team = card.team ?? null;
-    const zone: ZoneKey = card.zone ?? "gray";
+    const zone: ZoneKey = reviewZone(card.zone);
     // The sprint of the team the card stands under (O13).
     const sprintStart = currentSprint(board, sprintTeamOf(card, board.cards)) ?? selectedDate;
     const title = `review: ${card.title}`;

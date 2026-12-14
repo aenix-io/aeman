@@ -1117,20 +1117,50 @@ func (s *Service) SetRecurrence(ctx context.Context, boardID string, itemID, cyc
 }
 
 // hasNewerRecurrent reports whether the board holds a fresher copy of a
-// resting weekly/monthly recurrent card: same team and title, still on the
-// recurrent stage, bound to a later sprint. Its presence means a past
-// carry-over already reseeded this card — the old one is history.
+// resting weekly/monthly recurrent card: same team and title, bound to a
+// later sprint, on whatever stage (D23). Its presence means a past carry-over
+// already reseeded this card — the old one is history, whether the newer
+// copy is still recurring, was finished as done or was refused.
 func hasNewerRecurrent(b board.Board, c board.Card) bool {
 	for _, o := range b.Cards {
 		if o.ItemID == c.ItemID {
 			continue
 		}
-		if o.Team == c.Team && o.Title == c.Title &&
-			o.Stage == board.StageRecurrent && o.SprintStart > c.SprintStart {
+		if o.Team == c.Team && o.Title == c.Title && o.SprintStart > c.SprintStart {
 			return true
 		}
 	}
 	return false
+}
+
+// endRecurrentSeries is what deleting a recurrent card means when it is the
+// NEWEST copy of its series (D23): the series ends. The copies a cycle card
+// leaves behind in past sprints are reseed sources while no newer copy
+// exists (selectCarry), so with the newest gone the next carry-over would
+// bring the deleted card back from an older one. Each older copy still on
+// the recurrent stage is finished as done and loses its cycle — history
+// kept, nothing left to reseed from. Deleting an older copy while a newer
+// one stands is deleting history, and the series goes on.
+func (s *Service) endRecurrentSeries(ctx context.Context, b board.Board, card board.Card) error {
+	if card.Stage != board.StageRecurrent || hasNewerRecurrent(b, card) {
+		return nil
+	}
+	for _, o := range b.Cards {
+		if o.ItemID == card.ItemID || o.Team != card.Team || o.Title != card.Title ||
+			o.Stage != board.StageRecurrent {
+			continue
+		}
+		if o.Recurrence != "" {
+			if err := s.backend.SetRecurrence(ctx, b, o, ""); err != nil {
+				return err
+			}
+		}
+		if err := s.backend.SetStage(ctx, b, o, board.StageDone); err != nil {
+			return err
+		}
+		s.logEvent(ctx, b, o, board.EventStage, string(o.Stage), string(board.StageDone))
+	}
+	return nil
 }
 
 // setSprintStartRetry sets a card's Sprint Start, retrying a few times with
@@ -2408,13 +2438,11 @@ func (s *Service) sendToReview(ctx context.Context, b board.Board, card board.Ca
 	if day == "" {
 		day = board.TodayIso()
 	}
-	// A review lands in the UNPLANNED zone unless the caller says otherwise.
-	// For the reviewer it is work that turned up during their day — nobody
-	// planned it into their week — and the original's band says where the
-	// WORK stood, not where the asking belongs: inheriting it put a red
-	// review on somebody's board because the card being reviewed was urgent.
+	// Unless the caller names a band, the review of PLANNED (green) or URGENT
+	// (red) work stands in that band; any other lands in the reviewer's
+	// UNPLANNED band (R8, board.ReviewZone).
 	if zone == "" {
-		zone = board.ZoneYellow
+		zone = board.ReviewZone(card.Zone)
 	}
 	// A review card belongs to the SAME sprint as the card it reviews, not
 	// merely the team's current pointer — otherwise a card being reviewed in an
@@ -2979,6 +3007,9 @@ func (s *Service) deleteWithCascade(ctx context.Context, b board.Board, card boa
 			return err
 		}
 		return s.backend.DeleteCard(ctx, b, card)
+	}
+	if err := s.endRecurrentSeries(ctx, b, card); err != nil {
+		return err
 	}
 	if reviewCard, ok := findReviewCard(b, card.ItemID); ok {
 		// The review card's OWN subtasks are freed first: deleting it out

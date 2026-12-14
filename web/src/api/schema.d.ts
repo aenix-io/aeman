@@ -1238,7 +1238,7 @@ export interface components {
             reviewer?: string;
             day?: string;
             /**
-             * @description Where the review card stands; empty is the unplanned band, which is where the asking belongs.
+             * @description Where the review card stands; empty is the reviewed card's own band when it is planned or urgent, and the unplanned band otherwise.
              * @enum {string}
              */
             zone?: "" | "urgent" | "unplanned" | "planned" | "niceToHave";
