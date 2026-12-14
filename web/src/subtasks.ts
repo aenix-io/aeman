@@ -99,3 +99,19 @@ export function lastSubtaskOf(
   }
   return last;
 }
+
+/** maySubtaskUnder reports whether a drag onto `target`'s right part may
+ *  take `active` as its subtask on the Me and Team boards: one level deep
+ *  (the target is no subtask, the card has no subtasks of its own —
+ *  `activeHasChildren`), not under the parent it already has, and never a
+ *  REVIEW card — its place is its task's, and a parent written on it is
+ *  redirected to that task (boardservice.Relink), so the drop moved the
+ *  original card instead. */
+export function maySubtaskUnder(active: Card, target: Card, activeHasChildren: boolean): boolean {
+  return (
+    !active.reviewOf &&
+    !isSubtask(target) &&
+    target.itemId !== subtaskParent(active) &&
+    !activeHasChildren
+  );
+}

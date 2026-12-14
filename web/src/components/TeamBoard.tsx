@@ -31,7 +31,7 @@ import { useKeptCreated } from "../keptcreated";
 import { SprintChoiceDialog } from "./SprintChoiceDialog";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
 import { globalOrderFromGroups, afterIdFor } from "./dndOrder";
-import { isSubtask, lastSubtaskOf, subtaskParent, subtaskShows } from "../subtasks";
+import { isSubtask, lastSubtaskOf, maySubtaskUnder, subtaskParent, subtaskShows } from "../subtasks";
 import { expandRows, groupedRows, isPlanRow, parentGroupOf, planDrop, planRowUid, reassignable, blockAnchor, type PlanRow } from "../grouping";
 import { counterpartOf } from "../counterpart";
 import { ParentGroupHead, type GroupAssign } from "./ParentGroupHead";
@@ -814,9 +814,7 @@ export function TeamBoard({
   // one level (the target is already a subtask, or the dragged card has its
   // own subtasks) — a drop onto a card's right part only offers valid targets.
   const canGroup = (active: CardModel, target: CardModel) =>
-    !isSubtask(target) &&
-    target.itemId !== subtaskParent(active) &&
-    !(childrenOf.get(active.itemId) ?? []).length;
+    maySubtaskUnder(active, target, (childrenOf.get(active.itemId) ?? []).length > 0);
 
   // itemId → card, for resolving a drop's neighbours.
   const cardsById = useMemo(

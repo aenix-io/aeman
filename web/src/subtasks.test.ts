@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { lastSubtaskOf, subtaskShows } from "./subtasks";
+import type { Card } from "./providers/types";
+import { lastSubtaskOf, maySubtaskUnder, subtaskShows } from "./subtasks";
 
 const base = { team: "portal", parent: "p1" };
 
@@ -65,5 +66,30 @@ describe("lastSubtaskOf", () => {
   it("is nothing for a parent with no other subtask: the card is its first", () => {
     expect(lastSubtaskOf(cards, "C", "x")).toBeNull();
     expect(lastSubtaskOf(cards, "B", "b1")).toBeNull();
+  });
+});
+
+// A drag onto a card's right part takes the card in hand as its subtask only
+// where the board may write that parent. A REVIEW card has no place of its
+// own: its parent is its task's, and a parent written on it is redirected to
+// that task (boardservice.Relink) — dropped "under" a task, it moved the
+// ORIGINAL card there instead (reported on the stand, 2026-12-14).
+describe("maySubtaskUnder", () => {
+  const task = (itemId: string, more: Partial<Card> = {}) => ({ itemId, title: itemId, assignees: [], ...more }) as Card;
+  it("takes a top-level task under another top-level task", () => {
+    expect(maySubtaskUnder(task("a"), task("b"), false)).toBe(true);
+  });
+  it("never takes a review card: its place is its task's", () => {
+    expect(maySubtaskUnder(task("r", { reviewOf: "x" }), task("b"), false)).toBe(false);
+  });
+  it("keeps one level: not under a subtask, not a card that has subtasks of its own", () => {
+    expect(maySubtaskUnder(task("a"), task("s", { parent: "p", subtask: true }), false)).toBe(false);
+    expect(maySubtaskUnder(task("a"), task("b"), true)).toBe(false);
+  });
+  it("is no move under the parent it already has", () => {
+    expect(maySubtaskUnder(task("s", { parent: "b", subtask: true }), task("b"), false)).toBe(false);
+  });
+  it("takes a subtask straight under another task", () => {
+    expect(maySubtaskUnder(task("s", { parent: "p", subtask: true }), task("b"), false)).toBe(true);
   });
 });

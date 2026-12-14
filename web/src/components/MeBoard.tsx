@@ -31,7 +31,7 @@ import type {
 } from "../providers/types";
 import { ZONES, ZONE_ORDER } from "../zones";
 import { todayIso, localDateIso } from "../date";
-import { isSubtask, lastSubtaskOf, subtaskParent, subtaskShows } from "../subtasks";
+import { isSubtask, lastSubtaskOf, maySubtaskUnder, subtaskParent, subtaskShows } from "../subtasks";
 import { currentSprint, previousSprint } from "../sprint";
 import { hiddenByFilters, meFilterPasses, moreTasksLabel, onMyDay } from "../meview";
 import {
@@ -752,9 +752,7 @@ export function MeBoard({
   // one level (the target is already a subtask, or the dragged card has its
   // own subtasks) — a drop onto a card's right part only offers valid targets.
   const canGroup = (active: CardModel, target: CardModel) =>
-    !isSubtask(target) &&
-    target.itemId !== subtaskParent(active) &&
-    !(childrenOf.get(active.itemId) ?? []).length &&
+    maySubtaskUnder(active, target, (childrenOf.get(active.itemId) ?? []).length > 0) &&
     // Not across zones: a card nested under a parent elsewhere renders under
     // that parent, which is the crossing this board does not allow — by
     // another name (meboard.sortableWithin).
