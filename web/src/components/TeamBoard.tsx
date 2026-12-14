@@ -189,7 +189,6 @@ export function TeamBoard({
   useEffect(() => {
     onPresence?.(selectedCardId ?? (selectedPlan ? planRowUid(selectedPlan) || null : null));
   }, [selectedCardId, selectedPlan]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [groupHover, setGroupHover] = useState<string | null>(null);
   const [addingSub, setAddingSub] = useState<string | null>(null);
   // A create on a day ahead of the team's current sprint waits here for the
   // lead's current-vs-next-sprint choice (null = no dialog open).
@@ -452,26 +451,6 @@ export function TeamBoard({
   };
 
 
-  // A drag parked on a collapsed parent unfolds it so the drop target is
-  // visible; when the drag leaves, it folds back (manual expands stay).
-  const autoExpanded = useRef<string | null>(null);
-  useEffect(() => {
-    const id = groupHover;
-    const prev = autoExpanded.current;
-    if (prev && prev !== id) {
-      autoExpanded.current = null;
-      setExpandedSubs((cur) => {
-        const next = new Set(cur);
-        next.delete(prev);
-        return next;
-      });
-    }
-    if (id && (childrenOf.get(id) ?? []).length > 0 && !expandedSubs.has(id)) {
-      autoExpanded.current = id;
-      setExpandedSubs((cur) => new Set(cur).add(id));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupHover]);
 
   const cellCards = (engineer: string, zone: ZoneKey): CardModel[] =>
     filteredCards.filter((c) => {
@@ -740,6 +719,11 @@ export function TeamBoard({
     !isPlanRow(active.itemId) &&
     !active.reviewOf &&
     plan.current.heads.get(target.itemId)?.head.uid !== (parentGroupOf(active)?.uid ?? "");
+  // A place among a group's cards takes any task: the drop changes its plan
+  // item where it may (grouping.planDrop — never a review card's) and moves
+  // it to the cell either way.
+  const canSitInPlan = (active: CardModel, target: CardModel) =>
+    isPlanRow(target.itemId) && !isPlanRow(active.itemId);
 
   const handleDrop = ({
     card,
@@ -764,7 +748,6 @@ export function TeamBoard({
       optimistic.parent = parentTo ?? undefined;
       patch.parent = parentTo ?? "";
       if (parentTo) {
-        autoExpanded.current = null; // the drop keeps the target unfolded
         setExpandedSubs((cur) => new Set(cur).add(parentTo as string));
       }
     }
@@ -869,7 +852,6 @@ export function TeamBoard({
     }
     const prev: Partial<CardModel> = { parent: card.parent };
     patchCard(card.itemId, { parent: parentId });
-    autoExpanded.current = null; // the drop keeps the target unfolded
     setExpandedSubs((cur) => new Set(cur).add(parentId));
     void provider
       .patchCard(card.itemId, { parent: parentId })
@@ -991,7 +973,6 @@ export function TeamBoard({
         setExpandedSubs((cur) => new Set(cur).add(c.itemId));
         setAddingSub(c.itemId);
       }}
-      groupTarget={groupHover === card.itemId}
     />
   );
 
@@ -2111,9 +2092,9 @@ export function TeamBoard({
         isRecord={(c) => !!c.asOf}
         onDrop={groupByParent ? handleGroupedDrop : handleDrop}
         onGroupDrop={groupByParent ? handleGroupedJoin : handleGroup}
-        onHoverCard={setGroupHover}
         onDragActiveCard={groupByParent ? handlePlanDragActive : handleDragActive}
         canGroup={groupByParent ? canJoinPlan : canGroup}
+        canNest={groupByParent ? canSitInPlan : canGroup}
         renderCard={(card) => (groupByParent ? renderGroupedRow(card) : withSubs(card, renderGridCard(card)))}
         parentOf={groupByParent ? (c) => plan.current.parent.get(c.itemId) : undefined}
           renderOverlay={(card) => isPlanRow(card.itemId) ? renderGroupedRow(card) : (

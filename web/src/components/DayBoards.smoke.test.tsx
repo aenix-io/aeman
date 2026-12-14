@@ -81,7 +81,7 @@ describe("the Team grid's insert +", () => {
     // bob's planned cell: above the first card, between the two, below the last.
     const planned = html.slice(html.indexOf(">PLANNED<"), html.indexOf(">NICE TO HAVE<"));
     expect(planned.match(/data-insert-gap="/g)?.length).toBe(3);
-    expect(planned.indexOf('data-insert-gap="1"')).toBeGreaterThan(planned.indexOf("sortable-card"));
+    expect(planned.indexOf('data-insert-gap="1"')).toBeGreaterThan(planned.indexOf("drag-row"));
   });
 
   it("gives an empty cell one +, shown on hover of the cell", () => {
@@ -317,5 +317,55 @@ describe("the Me board's N more tasks", () => {
       />,
     );
     expect(html).toMatch(/>1 more task</);
+  });
+});
+
+// The day boards' drag (S22): every card is a row the board measures and
+// a press lifts — but a RECORD, what a card was on a day its team has moved
+// past, does not move. The rows carry no transform of their own: nothing
+// in the list moves while a card is dragged, the copy and the mark are
+// drawn over it (dragdrop.ts).
+describe("the day boards' drag", () => {
+  const team = (cards: Card[]) =>
+    renderToStaticMarkup(
+      <TeamBoard
+        {...common}
+        board={board(cards)}
+        onSelectDate={vi.fn()}
+        liveSprints={{ alpha: { current: today } } as never}
+        roster={["alpha"]}
+        track={(p) => p}
+      />,
+    );
+  const me = (cards: Card[]) =>
+    renderToStaticMarkup(
+      <MeBoard
+        {...common}
+        board={board(cards)}
+        viewAs={null}
+        onViewAs={vi.fn()}
+        connectHint=""
+        teams={["alpha"]}
+      />,
+    );
+
+  it("lifts every live card on both boards, each a row of its cell", () => {
+    const t = team([card({ itemId: "a", zone: "gray" }), card({ itemId: "b", zone: "red" })]);
+    expect(t).toContain('data-drag-row="a" data-drag-group="bob::gray" class="drag-row drag-row-grab"');
+    expect(t).toContain('data-drag-row="b" data-drag-group="bob::red" class="drag-row drag-row-grab"');
+    const m = me([card({ itemId: "u", zone: "yellow" })]);
+    expect(m).toContain('data-drag-row="u" data-drag-group="yellow" class="drag-row drag-row-grab"');
+  });
+
+  it("does not lift a record", () => {
+    const t = team([card({ itemId: "rec", zone: "gray", asOf: today } as Partial<Card>)]);
+    expect(t).toContain('data-drag-row="rec" data-drag-group="bob::gray" class="drag-row"');
+  });
+
+  it("draws no copy and no mark until a card is lifted, and moves no row", () => {
+    const t = team([card({ itemId: "a", zone: "gray" })]);
+    expect(t).not.toContain("drag-copy");
+    expect(t).not.toContain("drag-mark");
+    expect(t).not.toMatch(/data-drag-row="a"[^>]*style=/);
   });
 });

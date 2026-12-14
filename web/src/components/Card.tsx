@@ -111,9 +111,6 @@ interface CardProps {
   onToggleExpand?: (card: CardModel) => void;
   /** Add a subtask (shown as a hover + when the card has none yet). */
   onAddSubtask?: (card: CardModel) => void;
-  /** A drag is hovering this card's middle band: dropping groups the dragged
-   *  card as a subtask, and the card highlights as the target. */
-  groupTarget?: boolean;
   /** A RECORD: what the card was on a day its team has since moved past. It
    *  is set in concrete — flat, grey, with no control on it — because
    *  nothing about that day can be changed any more (G60). It still opens:
@@ -156,7 +153,6 @@ export function Card({
   expanded,
   onToggleExpand,
   onAddSubtask,
-  groupTarget,
   record,
 }: CardProps) {
   // Done is derived, not stored: a card with no stage at 100% renders as done
@@ -543,9 +539,7 @@ export function Card({
         // Where the card came FROM, said by the stripe down its left edge:
         // somebody else's work waiting on this person.
         markOf(card) ? ` card-${markOf(card)}` : ""
-      }${dimAvatar ? " card-dim-avatar" : ""}${
-        groupTarget ? " card-group-target" : ""
-      }${record ? " card-record" : ""}`}
+      }${dimAvatar ? " card-dim-avatar" : ""}${record ? " card-record" : ""}`}
       // The first click selects the card — the others see it (presence) —
       // and a click on the selected card opens it (#290).
       onClick={() => (clickOn(!!selected) === "open" ? onOpen(card) : onSelect(card))}

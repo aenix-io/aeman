@@ -226,7 +226,6 @@ export function MeBoard({
   useEffect(() => {
     onPresence?.(selectedCardId ?? (selectedPlan ? planRowUid(selectedPlan) || null : null));
   }, [selectedCardId, selectedPlan]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [groupHover, setGroupHover] = useState<string | null>(null);
   const [addingSub, setAddingSub] = useState<string | null>(null);
   // Impersonate: view (and act on) the board as another person.
   const impersonated = viewAs;
@@ -736,26 +735,6 @@ export function MeBoard({
   };
 
 
-  // A drag parked on a collapsed parent unfolds it so the drop target is
-  // visible; when the drag leaves, it folds back (manual expands stay).
-  const autoExpanded = useRef<string | null>(null);
-  useEffect(() => {
-    const id = groupHover;
-    const prev = autoExpanded.current;
-    if (prev && prev !== id) {
-      autoExpanded.current = null;
-      setExpandedSubs((cur) => {
-        const next = new Set(cur);
-        next.delete(prev);
-        return next;
-      });
-    }
-    if (id && (childrenOf.get(id) ?? []).length > 0 && !expandedSubs.has(id)) {
-      autoExpanded.current = id;
-      setExpandedSubs((cur) => new Set(cur).add(id));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groupHover]);
 
 
   const toggleSubs = (id: string) =>
@@ -816,7 +795,6 @@ export function MeBoard({
     }
     const prev: Partial<CardModel> = { parent: card.parent };
     patchCard(card.itemId, { parent: parentId });
-    autoExpanded.current = null; // the drop keeps the target unfolded
     setExpandedSubs((cur) => new Set(cur).add(parentId));
     void provider
       .patchCard(card.itemId, { parent: parentId })
@@ -1618,6 +1596,13 @@ export function MeBoard({
       sortableWithin(active.zone ?? "gray", h.zone)
     );
   };
+  // A place among a group's cards takes any task of the same band: the
+  // drop changes its plan item where it may (grouping.planDrop — never a
+  // review card's) and only reorders it where it may not.
+  const canSitInPlan = (active: CardModel, target: CardModel) => {
+    const h = plan.current.heads.get(target.itemId);
+    return !!h && !isPlanRow(active.itemId) && sortableWithin(active.zone ?? "gray", h.zone);
+  };
 
   // A row of the grouped board: a group's head (with its add-a-task form
   // under it while open), a card nested in a group, or a loose card.
@@ -1738,7 +1723,6 @@ export function MeBoard({
       optimistic.parent = parentTo ?? undefined;
       patch.parent = parentTo ?? "";
       if (parentTo) {
-        autoExpanded.current = null; // the drop keeps the target unfolded
         setExpandedSubs((cur) => new Set(cur).add(parentTo as string));
       }
     }
@@ -2061,7 +2045,6 @@ export function MeBoard({
         setExpandedSubs((cur) => new Set(cur).add(c.itemId));
         setAddingSub(c.itemId);
       }}
-      groupTarget={groupHover === card.itemId}
     />
   );
 
@@ -2239,9 +2222,9 @@ export function MeBoard({
               isRecord={(c) => !!c.asOf}
               onDrop={groupByParent ? handleGroupedDrop : handleDrop}
               onGroupDrop={groupByParent ? handleGroupedJoin : handleGroup}
-              onHoverCard={setGroupHover}
               onDragActiveCard={groupByParent ? handlePlanDragActive : handleDragActive}
               canGroup={groupByParent ? canJoinPlan : canGroup}
+              canNest={groupByParent ? canSitInPlan : canGroup}
               parentOf={groupByParent ? (c) => plan.current.parent.get(c.itemId) : undefined}
               // A drag reorders inside a zone and does not carry work into
               // another: the zone is the lead's statement of how the work

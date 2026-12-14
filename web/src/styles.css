@@ -809,36 +809,58 @@ select {
   font-weight: 800;
 }
 
-/* ---- dnd-kit drag styles ---- */
-/* The sortable wrapper is layout-neutral; the card inside keeps its own size. */
-.sortable-card {
+/* ---- The Me and Team boards' drag (SortableBoard, dragdrop.ts) ----
+   Nothing in the list moves while a card is dragged: the card stays where
+   it is, dimmed; a copy follows the pointer (fixed, moved by its transform);
+   and where it would land is one mark drawn over the rows that takes no
+   room — a line in a gap, indented for a subtask place, or the card a drop
+   goes into, outlined. */
+.drag-board {
+  display: contents;
+}
+
+.drag-row {
   touch-action: manipulation;
 }
 
-/* While a card is being dragged, its in-place slot becomes a dashed translucent
-   gap of card height so neighbouring cards visibly push apart toward it. */
-.sortable-card-placeholder .card {
-  background: transparent;
-  border: 1px dashed var(--placeholder-border);
-  box-shadow: none;
+.drag-row-lifted .card,
+.drag-row-lifted .group-head {
+  opacity: 0.4;
 }
 
-.sortable-card-placeholder .card > * {
-  visibility: hidden;
+body.board-dragging,
+body.board-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
 }
 
-/* A plan group's head leaves the same dashed gap where it would land (Plans
-   on Team and Me); the lifted head follows the pointer in the overlay. */
-.sortable-card-placeholder .group-head {
-  background: transparent;
-  border: 1px dashed var(--placeholder-border);
-  box-shadow: none;
+.drag-copy {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  pointer-events: none;
+  will-change: transform;
 }
 
-.sortable-card-placeholder .group-head > *,
-.sortable-card-placeholder .group-head::before,
-.sortable-card-placeholder .group-add {
-  visibility: hidden;
+.drag-mark-line {
+  position: fixed;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 999;
+}
+
+.drag-mark-box {
+  position: fixed;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--accent-glow);
+  opacity: 0.6;
+  pointer-events: none;
+  z-index: 999;
 }
 
 .dnd-overlay .group-head {
@@ -847,7 +869,7 @@ select {
   cursor: grabbing;
 }
 
-/* The lifted card following the pointer (rendered in a DragOverlay portal). */
+/* The lifted card's copy following the pointer (DragLayer). */
 .dnd-overlay {
   cursor: grabbing;
 }
@@ -3005,33 +3027,6 @@ button.card-age {
   flex: none;
   width: 14px;
   margin-left: -2px;
-}
-
-/* The Notion-style tuck-in preview: while a drop would group the dragged card
-   under the one above, its placeholder slides to the subtask indent. */
-.sortable-card {
-  transition: margin-left 120ms ease;
-}
-
-.sortable-card-nested {
-  margin-left: 14px;
-  padding-left: 8px;
-  border-left: 2px solid var(--line);
-}
-
-/* The placeholder's indent is driven by the drop preview above, not by the
-   dragged card's current parent — a subtask headed out previews flush left. */
-.sortable-card-placeholder .subtask-indent {
-  margin-left: 0;
-  padding-left: 0;
-  border-left: none;
-}
-
-/* A drag hovering a card's vertical middle band retargets the drop to "group
-   as a subtask": the target card highlights in place. */
-.card.card-group-target {
-  outline: 2px dashed var(--accent);
-  outline-offset: -2px;
 }
 
 /* The Recurrent item's cycle submenu: expands to the right of the stage menu
