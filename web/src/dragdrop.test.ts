@@ -5,6 +5,8 @@ import {
   resolveDrop,
   trackPointer,
   DRAG_SLOP,
+  INTO_LINE,
+  INTO_SLACK,
   type Aim,
   type DropContext,
   type GroupBox,
@@ -43,50 +45,50 @@ const never = () => false;
 describe("aiming a drag on the Me and Team boards", () => {
   const g = group("z", ["a", "b", "c"]);
 
-  // A row is read DOWN its height alone, as on the Strategy board (zoneOf,
-  // AIM_SLACK): its top band is before it, its middle band INTO it (the
-  // card becomes its subtask), its bottom band after it. Across, anywhere
-  // on the row reads the same.
+  // A card goes UNDER another by being held over that card's RIGHT part —
+  // the old Todoist-like reach to the right — and next to it over its left
+  // part, before or after by the row's halves.
+  const right = (f: number) => g.left + (g.right - g.left) * f;
 
-  it("reads a row's top band as before it, its middle band as into it and its bottom band as after it", () => {
-    expect(aimAt([g], 10, yIn(g, "b", 0.1), null, always)).toEqual({ group: "z", row: "b", zone: "before" });
-    expect(aimAt([g], 10, yIn(g, "b", 0.5), null, always)).toEqual({ group: "z", row: "b", zone: "into" });
-    expect(aimAt([g], 10, yIn(g, "b", 0.9), null, always)).toEqual({ group: "z", row: "b", zone: "after" });
-  });
-
-  it("puts the bands' lines at 28% and 72% of the row's height", () => {
-    expect(aimAt([g], 10, yIn(g, "b", 0.27), null, always)?.zone).toBe("before");
-    expect(aimAt([g], 10, yIn(g, "b", 0.29), null, always)?.zone).toBe("into");
-    expect(aimAt([g], 10, yIn(g, "b", 0.71), null, always)?.zone).toBe("into");
-    expect(aimAt([g], 10, yIn(g, "b", 0.73), null, always)?.zone).toBe("after");
-  });
-
-  it("reads the same anywhere across the row: no part of its width means anything of its own", () => {
-    for (const x of [1, 100, 199]) {
-      expect(aimAt([g], x, yIn(g, "b", 0.5), null, always)?.zone).toBe("into");
-      expect(aimAt([g], x, yIn(g, "b", 0.1), null, always)?.zone).toBe("before");
+  it("reads a row's right part as into it, whatever the height", () => {
+    for (const fy of [0.05, 0.5, 0.95]) {
+      expect(aimAt([g], right(0.8), yIn(g, "b", fy), null, always)).toEqual({ group: "z", row: "b", zone: "into" });
     }
   });
 
-  it("splits a row that takes nothing under it in two halves over its whole height, with no middle", () => {
-    expect(aimAt([g], 10, yIn(g, "b", 0.45), null, never)?.zone).toBe("before");
-    expect(aimAt([g], 10, yIn(g, "b", 0.55), null, never)?.zone).toBe("after");
+  it("reads a row's left part by its halves: the top half before it, the bottom half after it", () => {
+    expect(aimAt([g], right(0.3), yIn(g, "b", 0.45), null, always)).toEqual({ group: "z", row: "b", zone: "before" });
+    expect(aimAt([g], right(0.3), yIn(g, "b", 0.55), null, always)).toEqual({ group: "z", row: "b", zone: "after" });
   });
 
-  it("holds the band it stood on until the pointer is AIM_SLACK past the line — a wobble keeps it", () => {
+  it("puts the line between the two at two fifths of the row's width: the left 40% places, the right 60% nests", () => {
+    expect(INTO_LINE).toBe(0.4);
+    expect(aimAt([g], right(0.39), yIn(g, "b", 0.2), null, always)?.zone).toBe("before");
+    expect(aimAt([g], right(0.41), yIn(g, "b", 0.2), null, always)?.zone).toBe("into");
+    expect(aimAt([g], right(0.5), yIn(g, "b", 0.8), null, always)?.zone).toBe("into");
+  });
+
+  it("has no right part on a row that takes nothing under it: halves across the whole width", () => {
+    expect(aimAt([g], right(0.9), yIn(g, "b", 0.45), null, never)?.zone).toBe("before");
+    expect(aimAt([g], right(0.9), yIn(g, "b", 0.55), null, never)?.zone).toBe("after");
+  });
+
+  it("holds into until the pointer is well left of the line, and next-to until it is well right of it", () => {
     const into: Aim = { group: "z", row: "b", zone: "into" };
     const before: Aim = { group: "z", row: "b", zone: "before" };
-    const after: Aim = { group: "z", row: "b", zone: "after" };
-    // Held into, both lines move out: 0.78 and 0.22 stay into, 0.86 and 0.14 do not.
-    expect(aimAt([g], 10, yIn(g, "b", 0.78), into, always)?.zone).toBe("into");
-    expect(aimAt([g], 10, yIn(g, "b", 0.22), into, always)?.zone).toBe("into");
-    expect(aimAt([g], 10, yIn(g, "b", 0.86), into, always)?.zone).toBe("after");
-    expect(aimAt([g], 10, yIn(g, "b", 0.14), into, always)?.zone).toBe("before");
-    // Held before or after, the line to the middle moves into it.
-    expect(aimAt([g], 10, yIn(g, "b", 0.35), before, always)?.zone).toBe("before");
-    expect(aimAt([g], 10, yIn(g, "b", 0.65), after, always)?.zone).toBe("after");
-    // The halves of a row that takes nothing hold the same way.
+    const near = right(INTO_LINE - INTO_SLACK / 2);
+    const far = right(INTO_LINE + INTO_SLACK / 2);
+    expect(aimAt([g], near, yIn(g, "b", 0.2), into, always)?.zone).toBe("into");
+    expect(aimAt([g], right(INTO_LINE - INTO_SLACK * 1.5), yIn(g, "b", 0.2), into, always)?.zone).toBe("before");
+    expect(aimAt([g], far, yIn(g, "b", 0.2), before, always)?.zone).toBe("before");
+    expect(aimAt([g], right(INTO_LINE + INTO_SLACK * 1.5), yIn(g, "b", 0.2), before, always)?.zone).toBe("into");
+  });
+
+  it("holds the half it stood on until the pointer is well past the middle — a wobble keeps it", () => {
+    const before: Aim = { group: "z", row: "b", zone: "before" };
+    expect(aimAt([g], 10, yIn(g, "b", 0.55), null, never)?.zone).toBe("after");
     expect(aimAt([g], 10, yIn(g, "b", 0.55), before, never)?.zone).toBe("before");
+    expect(aimAt([g], 10, yIn(g, "b", 0.55), before, always)?.zone).toBe("before");
   });
 
   it("keeps the row it stood on a little past that row's edge", () => {
@@ -371,7 +373,7 @@ describe("aiming past the landing card", () => {
 
 // Into a parent: where among its subtasks the card lands is what the
 // landing card shows. An UNFOLDED parent's subtasks are rows to aim at, so
-// a drop lands at the exact place it was let go — its middle is the first
+// a drop lands at the exact place it was let go — its right part is the first
 // place under it; a FOLDED parent shows none, so a drop on it is appended
 // as its last subtask.
 describe("a drop under a parent lands where it was let go", () => {
@@ -385,7 +387,7 @@ describe("a drop under a parent lands where it was let go", () => {
   });
   const aim = (row: string, zone: Aim["zone"]): Aim => ({ group: "z", row, zone });
 
-  it("is the first subtask on the middle of an unfolded parent", () => {
+  it("is the first subtask on the right part of an unfolded parent", () => {
     expect(resolveDrop(aim("A", "into"), ctx("C"))).toEqual({ kind: "slot", group: "z", index: 1, under: "A", row: "A", edge: "bottom" });
   });
 

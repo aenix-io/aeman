@@ -676,7 +676,7 @@ export function TeamBoard({
     });
   };
 
-  // A card dropped on a head's middle band joins that plan item, in the head's
+  // A card dropped on a head's right part joins that plan item, in the head's
   // cell — the way a card dropped on a task becomes its subtask.
   const handleGroupedJoin = (card: CardModel, rowId: string) => {
     const h = plan.current.heads.get(rowId);
@@ -711,7 +711,7 @@ export function TeamBoard({
       });
   };
 
-  // A head's middle band takes a task that may change its plan item: not a
+  // A head's right part takes a task that may change its plan item: not a
   // review card (its place is its task's), not a head.
   const canJoinPlan = (active: CardModel, target: CardModel) =>
     isPlanRow(target.itemId) &&
@@ -812,7 +812,7 @@ export function TeamBoard({
 
   // A card may take the dragged card as a subtask unless depth would exceed
   // one level (the target is already a subtask, or the dragged card has its
-  // own subtasks) — a drop onto a card's middle band only offers valid targets.
+  // own subtasks) — a drop onto a card's right part only offers valid targets.
   const canGroup = (active: CardModel, target: CardModel) =>
     !isSubtask(target) &&
     target.itemId !== subtaskParent(active) &&
