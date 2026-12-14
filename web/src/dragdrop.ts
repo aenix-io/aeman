@@ -1,15 +1,16 @@
 // The Me and Team boards' drag (S22), and the press-to-drag gesture every
 // hand-rolled board drag shares (the Backlog's too).
 //
-// While a card is dragged it stays in its place, dimmed, and the rest of
-// the list moves only to make room for one thing: the LANDING CARD, the card
-// in hand drawn outlined where it would come to rest (as on the Backlog).
-// The target is read off the rows as they stand WITHOUT that landing card
-// (boxesWithoutGhost, pointerInBase) — measured when the drag begins and
-// again after a scroll or a redraw — never off a layout the drag drew. The
-// previous drag reshuffled the list on every row the pointer crossed, and
-// the card under the pointer kept sliding away from it — slow on a long
-// board, and the shadow drifted.
+// While a card is dragged it is taken out of the list (display: none; its
+// place closes up, as on the Backlog), and the rest of the list moves only
+// to make room for one thing: the LANDING CARD, the card in hand drawn
+// outlined where it would come to rest. Nothing follows the pointer. The
+// target is read off the rows as they stand without the card in hand and
+// WITHOUT that landing card (boxesWithoutGhost, pointerInBase) — measured
+// once the card in hand is gone, and again after a scroll or a redraw —
+// never off a layout the drag drew. The previous drag reshuffled the list
+// on every row the pointer crossed, and the card under the pointer kept
+// sliding away from it — slow on a long board, and the shadow drifted.
 //
 // What a place means is the row it is next to (resolveDrop): before or
 // after a top-level row is top-level, before or after a subtask is a
