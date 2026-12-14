@@ -306,7 +306,7 @@ export interface paths {
         put?: never;
         /**
          * Undo a done mark, restoring the progress the card had when done was set.
-         * @description The stage clears and the progress returns to what the card carried when it was marked done, the jump recorded in its log; with no history to read it falls back to In Progress.
+         * @description The stage clears and the progress returns to what the card carried when it was marked done, the jump recorded in its log; with no history to read it falls back to In Progress. On a goal, an initiative or an epic it takes off the done mark set while nothing was under it (422 `planningCard` when there is none).
          */
         post: operations["reopenCard"];
         delete?: never;
@@ -1158,7 +1158,7 @@ export interface components {
             /** @description S, M, L or XL in any case; empty takes the size back. */
             size?: string;
             assignees?: string[];
-            /** @description 0..100. */
+            /** @description 0..100. On a goal, an initiative or an epic only 100, and only when no task is under it: that marks the plan item done (`status.doneAt`); with a task under it the tasks answer, and it is 422 `planningCard`. */
             progress?: number;
             /**
              * @description A name the board does not have is refused rather than stored. "done" clears the stage and fills 100; review and locked clamp the progress into [10, 90]. Setting `review` on a task with no review card makes one — «review: <title>», of the task's team, with nobody on it, parked in that team's backlog (the "needs a reviewer" item); name a reviewer with send-to-review, or with `own` on that card.

@@ -419,3 +419,69 @@ func TestCarryOverCarriesATaskUnderAnEpic(t *testing.T) {
 		t.Fatalf("a subtask rides its parent and a planning card is no sprint's: %v", got)
 	}
 }
+
+// H16 — a plan item nothing is under is marked done by the door a task is
+// (progress 100) and reopened by the task's door (Reopen): the mark is the
+// day it was set, `doneAt`, and its roll-up reads done. A plan item with a
+// task under it — open or finished — takes no mark: its tasks answer. The
+// mark is cleared only by Reopen; work filed under the plan item later
+// overrides it without a write (board.Index.HierarchyStatus).
+func TestAPlanItemWithNothingUnderItIsMarkedDoneAndReopened(t *testing.T) {
+	today := board.TodayIso()
+	ctx := WithActor(ctx, "po")
+	f := hierarchySeed(today)
+	f.b.Cards = append(f.b.Cards,
+		board.Card{ItemID: "empty", Title: "Docs", Type: board.TypeEpic, Parent: "init"},
+		board.Card{ItemID: "spent", Title: "Spent", Type: board.TypeEpic, Parent: "init"},
+		board.Card{ItemID: "stask", Title: "Spent task", Parent: "spent", Progress: 100, StartDate: today},
+	)
+	svc := f2svc(f)
+	status := func(id string) string {
+		ix := board.NewIndex(f.b)
+		c, _ := ix.Find(id)
+		st, _, _ := ix.HierarchyStatus(c)
+		return st
+	}
+
+	if err := svc.SetProgress(ctx, "acme", "empty", 100); err != nil {
+		t.Fatalf("marking an empty epic done: %v", err)
+	}
+	if c := f.get("empty"); c.DoneAt != today || c.Progress != 0 || c.Stage != "" {
+		t.Fatalf("the mark is the day, nothing else: %+v", c)
+	}
+	if st := status("empty"); st != board.HierarchyDone {
+		t.Fatalf("a marked empty epic reads %s, want done", st)
+	}
+	// Marking it again is a no-op, and keeps the day it was first set.
+	if err := svc.SetProgress(ctx, "acme", "empty", 100); err != nil {
+		t.Fatalf("marking it again: %v", err)
+	}
+
+	// Anything under 100 is still a task's question.
+	if err := svc.SetProgress(ctx, "acme", "empty", 50); !errors.Is(err, ErrPlanningCard) {
+		t.Errorf("progress 50 on an epic: %v, want ErrPlanningCard", err)
+	}
+	// Work under it, open or finished, answers for it: no mark.
+	for _, id := range []string{"epic", "spent", "init", "goal"} {
+		if err := svc.SetProgress(ctx, "acme", id, 100); !errors.Is(err, ErrPlanningCard) {
+			t.Errorf("marking %s, which has a task under it: %v, want ErrPlanningCard", id, err)
+		}
+		if f.get(id).DoneAt != "" {
+			t.Errorf("%s was marked over work", id)
+		}
+	}
+
+	if err := svc.Reopen(ctx, "acme", "empty"); err != nil {
+		t.Fatalf("reopening the epic: %v", err)
+	}
+	if c := f.get("empty"); c.DoneAt != "" {
+		t.Fatalf("reopen leaves the mark: %+v", c)
+	}
+	if st := status("empty"); st != board.HierarchyNoItems {
+		t.Fatalf("a reopened empty epic reads %s, want no-items", st)
+	}
+	// Nothing to reopen on a plan item nobody marked.
+	if err := svc.Reopen(ctx, "acme", "empty"); !errors.Is(err, ErrPlanningCard) {
+		t.Errorf("reopening an unmarked epic: %v, want ErrPlanningCard", err)
+	}
+}

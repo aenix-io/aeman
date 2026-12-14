@@ -392,41 +392,59 @@ func (ix *Index) LeafTasks(id string) []Card {
 
 // HierarchyStatusAs is HierarchyStatus as a visitor who reads only some
 // cards would compute it on their visible board (Visible): the walk goes
-// down through the planning cards they can read, and counts the tasks they
-// can read. A watch frame built over the whole board answers with it, so a
-// stream tells a visitor no more than their listing does.
+// down through the planning cards they can read, and counts the tasks and
+// the marks they can read. A watch frame built over the whole board answers
+// with it, so a stream tells a visitor no more than their listing does.
 func (ix *Index) HierarchyStatusAs(c Card, can func(Card) bool) (status string, done, total int) {
 	if !IsPlanning(c) {
 		return "", 0, 0
 	}
-	subtree := map[string]bool{c.ItemID: true}
-	for frontier := []string{c.ItemID}; len(frontier) > 0; {
-		var next []string
-		for _, pid := range frontier {
-			for _, k := range ix.ChildrenOf(pid) {
-				if IsPlanning(k) && !subtree[k.ItemID] && can(k) {
-					subtree[k.ItemID] = true
-					next = append(next, k.ItemID)
-				}
-			}
-		}
-		frontier = next
-	}
-	var leaves []Card
-	for _, k := range ix.cards {
-		if !IsPlanning(k) && k.ReviewOf == "" && subtree[k.Parent] && can(k) {
-			leaves = append(leaves, k)
-		}
-	}
-	return hierarchyStatus(leaves)
+	leaves, marks := ix.rollUpItems(c, can, map[string]bool{})
+	return hierarchyStatus(leaves, marks)
 }
 
 // HierarchyStatus is board.HierarchyStatus.
 func (ix *Index) HierarchyStatus(c Card) (status string, done, total int) {
+	return ix.HierarchyStatusAs(c, func(Card) bool { return true })
+}
+
+// DoneByMarks reports a planning card that is done by MARKS alone (H16): no
+// task under it, and at least one plan item in its subtree — itself
+// included — marked done with nothing under it. Such a card answers the
+// Strategy board's Done filter by itself, having no task to answer for it.
+func (ix *Index) DoneByMarks(c Card) bool {
 	if !IsPlanning(c) {
-		return "", 0, 0
+		return false
 	}
-	return hierarchyStatus(ix.LeafTasks(c.ItemID))
+	leaves, marks := ix.rollUpItems(c, func(Card) bool { return true }, map[string]bool{})
+	return len(leaves) == 0 && marks > 0
+}
+
+// rollUpItems is what a planning card's roll-up counts (H5, H16): its leaf
+// tasks, and the plan items of its subtree, itself included, MARKED DONE
+// (doneAt) with nothing under them — no leaf task and no other such mark.
+// A mark is one finished item. A mark over work counts for nothing: the
+// work decides, so a task filed under a finished epic reopens it without a
+// write, and the epic is finished again once that work is.
+func (ix *Index) rollUpItems(p Card, can func(Card) bool, seen map[string]bool) (leaves []Card, marks int) {
+	seen[p.ItemID] = true
+	for _, k := range ix.ChildrenOf(p.ItemID) {
+		switch {
+		case !can(k):
+		case IsPlanning(k):
+			if !seen[k.ItemID] {
+				l, m := ix.rollUpItems(k, can, seen)
+				leaves = append(leaves, l...)
+				marks += m
+			}
+		case k.ReviewOf == "":
+			leaves = append(leaves, k)
+		}
+	}
+	if len(leaves) == 0 && marks == 0 && p.DoneAt != "" {
+		marks = 1
+	}
+	return leaves, marks
 }
 
 // OnBacklog is board.OnBacklog with the subtask question answered by the
@@ -438,15 +456,17 @@ func (ix *Index) OnBacklog(c Card) bool { return OnBacklog(c, ix.IsSubtask) }
 func (ix *Index) ReviewedBy(c Card) string { return ix.reviewedBy[c.ItemID] }
 
 // hierarchyStatus is the standing a set of leaf tasks gives their planning
-// card (H5, amended with K16): NO ITEMS when there are none; DONE when every
+// card (H5, amended with K16), with the marks that count (H16) as
+// finished items: NO ITEMS when there are none; DONE when every
 // one is complete; IN PROGRESS when any open one is in work (a date or a
 // sprint, not parked); BACKLOG when there are open ones and none is in work.
 // Progress, a person or a stage do not count by themselves: a
 // parked task at 49% is waiting, not being worked — and the Strategy board's
 // UNASSIGNED, which takes tasks out of work, shows on the plan item above
 // them.
-func hierarchyStatus(leaves []Card) (status string, done, total int) {
+func hierarchyStatus(leaves []Card, marks int) (status string, done, total int) {
 	inWork := 0
+	total, done = marks, marks
 	for _, t := range leaves {
 		total++
 		switch {

@@ -916,3 +916,29 @@ func TestAStatusFilteredStrategyKeepsAPlanItemWhileATaskStillMatches(t *testing.
 		}
 	}
 }
+
+// H16 — a plan item marked done leaves a Hide done watch, and so does the
+// plan item above it that it was the only item of: the mark is a write on
+// the epic itself, and its ancestors' roll-up changes with it.
+func TestAHideDoneStrategyWatchSeesAnEmptyEpicMarkedDone(t *testing.T) {
+	store := newBoardStore()
+	b := board.NewBoardIn("acme", []board.Card{
+		{ItemID: "goal", Title: "Operations", Type: board.TypeGoal},
+		{ItemID: "epic", Title: "Acme rollout", Type: board.TypeEpic, Parent: "goal"},
+	})
+	e := seedEntry(store, "k", b)
+	sub, cancel := store.subscribe("k", "viewer", &apiserver.Selector{View: "strategy", Status: "backlog,in-progress,locked,no-items"}, map[string]bool{"cards": true})
+	defer cancel()
+	e.mu.Lock()
+	c, _ := board.Find(e.board, "epic")
+	c.DoneAt = board.TodayIso()
+	e.upsertCard(c)
+	e.cardChanged("lead", c, "MODIFIED")
+	e.mu.Unlock()
+	settled(t, e)
+	got := took(t, sub, 2)
+	if got["goal"].Type != "DELETED" || got["epic"].Type != "DELETED" {
+		t.Fatalf("heard %v, want the epic and the goal to leave Hide done", got)
+	}
+	noFrame(t, sub)
+}

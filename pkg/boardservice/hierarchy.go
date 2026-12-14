@@ -42,6 +42,33 @@ func notAPlanningCard(c board.Card, what string) error {
 	return fmt.Errorf("%w: %q is %s and takes no %s", ErrPlanningCard, c.Title, articled(c.Type), what)
 }
 
+// markPlanDone is a plan item's answer to "mark as done" (progress 100), H16:
+// a plan item NOTHING is under — no task at any depth — has no work to say it
+// is finished, so it carries the day it was marked, `doneAt`, and its roll-up
+// reads done. A plan item with a task under it, open or finished, is answered
+// by its tasks and takes no mark; any other progress is a task's.
+func (s *Service) markPlanDone(ctx context.Context, b board.Board, card board.Card, raw int) error {
+	if raw < 100 {
+		return notAPlanningCard(card, "progress")
+	}
+	if len(board.LeafTasks(b, card.ItemID)) > 0 {
+		return fmt.Errorf("%w: %q has tasks under it, and is done when they are", ErrPlanningCard, card.Title)
+	}
+	if card.DoneAt != "" {
+		return nil
+	}
+	return s.backend.SetDoneAt(ctx, b, card, board.TodayIso())
+}
+
+// reopenPlan takes a plan item's done mark off (H16). A plan item nobody
+// marked has nothing to reopen: its status is its tasks'.
+func (s *Service) reopenPlan(ctx context.Context, b board.Board, card board.Card) error {
+	if card.DoneAt == "" {
+		return fmt.Errorf("%w: %q was not marked done; its status comes from the tasks under it", ErrPlanningCard, card.Title)
+	}
+	return s.backend.SetDoneAt(ctx, b, card, "")
+}
+
 // ErrCrossDomain is a link that would cross a repository boundary: a card is
 // one file in one repository, and a parent elsewhere would be a hole to the
 // child's readers who cannot read it.
