@@ -3006,6 +3006,10 @@ func TestAReviewOfAPlannedTaskLandsInGreen(t *testing.T) {
 			}
 			if got := f.get("rev").Zone; got != tc.want {
 				t.Fatalf("review zone = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 // D23 — deleting the NEWEST copy of a recurrent card ends its series: the
 // copies left behind in past sprints are finished history, not reseed
@@ -3052,8 +3056,6 @@ func TestDeletingTheNewestRecurrentCopyEndsItsSeries(t *testing.T) {
 		})
 	}
 }
-
-
 
 // D23 — deleting an OLD copy of a series that has a newer one is deleting
 // history: the series goes on from its newest copy.
