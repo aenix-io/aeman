@@ -193,7 +193,11 @@ The rules above place TODAY's cards on a day. That is what a day-lens is: dates 
 - **Carry Over**: an unfinished recurrent card carries like any other card; a
   **finished** one (100%) stays behind and is **reseeded** — a fresh copy is
   created in the new sprint with the same title and description, no notes,
-  at 0%, recurrent again.
+  at 0%, recurrent again. A weekly/monthly card rests in its past sprint until
+  its interval elapses and is reseeded from its newest copy (same team and
+  title, any stage). **Deleting the newest copy ends the series**: the older
+  copies are finished as done and lose their cycle, so nothing brings the card
+  back; to skip one iteration, mark it done instead.
 
 ### When work is owed
 
