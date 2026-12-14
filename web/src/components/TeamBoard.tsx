@@ -1608,8 +1608,8 @@ export function TeamBoard({
   };
 
   // Send a card to review: one action — the server creates the linked review
-  // card (of the original's team, in green when the original is planned and
-  // in the unplanned zone otherwise — reviewzone.ts, R8) and puts the
+  // card (of the original's team, in its zone when the original is planned or
+  // urgent and in the unplanned zone otherwise — reviewzone.ts, R8) and puts the
   // original on the review stage. Both effects are mirrored optimistically;
   // the re-list converges the original's server-side state.
   const handleSendToReview = (card: CardModel, reviewerLogin: string) => {

@@ -46,8 +46,8 @@ func (s *Service) requestReview(ctx context.Context, b board.Board, card board.C
 // work exactly as `own` with a person takes a task (K4, K10): on the
 // reviewer, today, in the reviewed task's sprint (the team's current one when
 // it has none, today when the team has none either), in the band the review
-// of that task belongs in (board.ReviewZone: green for planned work, the
-// unplanned band otherwise, R8) and out of the backlog. It is the one owner
+// of that task belongs in (board.ReviewZone: the task's own when planned or
+// urgent, the unplanned band otherwise, R8) and out of the backlog. It is the one owner
 // answer a review card takes.
 func (s *Service) takeReview(ctx context.Context, b board.Board, review board.Card, reviewer string) error {
 	today := board.TodayIso()

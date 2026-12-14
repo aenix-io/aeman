@@ -2405,10 +2405,9 @@ func (s *Service) sendToReview(ctx context.Context, b board.Board, card board.Ca
 	if day == "" {
 		day = board.TodayIso()
 	}
-	// Unless the caller names a band, a review of PLANNED work (green) is
-	// planned too and lands in green; any other lands in the reviewer's
-	// UNPLANNED band — inheriting every band put a red review on somebody's
-	// board because the card being reviewed was urgent (R8, board.ReviewZone).
+	// Unless the caller names a band, the review of PLANNED (green) or URGENT
+	// (red) work stands in that band; any other lands in the reviewer's
+	// UNPLANNED band (R8, board.ReviewZone).
 	if zone == "" {
 		zone = board.ReviewZone(card.Zone)
 	}

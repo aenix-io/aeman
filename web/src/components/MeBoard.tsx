@@ -1338,8 +1338,8 @@ export function MeBoard({
 
   // Send a card to review: one action — the server creates the linked review
   // card and puts the original on the review stage. The review card lands in
-  // green when the card is planned (green), else in the reviewer's unplanned
-  // zone: for them it popped up during the day (reviewzone.ts, R8). Both
+  // the card's own zone when it is planned or urgent, else in the reviewer's
+  // unplanned zone (reviewzone.ts, R8). Both
   // effects are mirrored optimistically; the re-list converges the original's
   // server-side state.
   const handleSendToReview = (card: CardModel, reviewerLogin: string) => {

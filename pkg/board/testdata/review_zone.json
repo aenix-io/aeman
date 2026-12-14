@@ -1,10 +1,25 @@
 {
-  "comment": "R8, amended 2026-12-14: the band a review card stands in, from the band of the task it reviews — board.ReviewZone and web/src/reviewzone.ts. A task the team PLANNED (green) is reviewed as planned work, in green; anything else lands in the reviewer's UNPLANNED (yellow) band: an urgent task's review is not urgent for the reviewer, who did not plan it into the day.",
+  "comment": "R8, amended 2026-12-14: the band a review card stands in, from the band of the task it reviews — board.ReviewZone and web/src/reviewzone.ts. A PLANNED (green) task is reviewed as planned work, in green; an URGENT (red) task's review is urgent too, in red; anything else lands in the reviewer's UNPLANNED (yellow) band.",
   "cases": [
-    { "task": "green", "review": "green" },
-    { "task": "yellow", "review": "yellow" },
-    { "task": "red", "review": "yellow" },
-    { "task": "gray", "review": "yellow" },
-    { "task": "", "review": "yellow" }
+    {
+      "task": "green",
+      "review": "green"
+    },
+    {
+      "task": "yellow",
+      "review": "yellow"
+    },
+    {
+      "task": "red",
+      "review": "red"
+    },
+    {
+      "task": "gray",
+      "review": "yellow"
+    },
+    {
+      "task": "",
+      "review": "yellow"
+    }
   ]
 }
