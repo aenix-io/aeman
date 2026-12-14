@@ -64,10 +64,7 @@ import { FilterSelect } from "./FilterSelect";
 import { customerOptions, teamOptions } from "../filteroptions";
 import { bornCustomers, customerPasses, effectiveTeamOf, sprintTeamOf } from "../ownership";
 import { useKeptCreated } from "../keptcreated";
-
-/** How far the pointer must travel before a press on a card becomes a drag;
- *  a press that stays put opens the card. */
-const DRAG_SLOP = 4;
+import { trackPointer } from "../dragdrop";
 
 interface BacklogBoardProps {
   board: Board;
@@ -356,7 +353,6 @@ export function BacklogBoard({
   // ---- dragging: a reorder in the one list, by its neighbours there ----
   const [carried, setCarried] = useState<CardModel | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  const press = useRef<{ card: CardModel; x: number; y: number; moved: boolean } | null>(null);
 
   const drop = useCallback(
     (card: CardModel, at: number | null) => {
@@ -393,47 +389,33 @@ export function BacklogBoard({
         return;
       }
       e.preventDefault();
-      press.current = { card, x: e.clientX, y: e.clientY, moved: false };
-      const onMove = (ev: PointerEvent) => {
-        const p = press.current;
-        if (!p) {
-          return;
-        }
-        if (!p.moved && Math.abs(ev.clientX - p.x) < DRAG_SLOP && Math.abs(ev.clientY - p.y) < DRAG_SLOP) {
-          return;
-        }
-        p.moved = true;
-        setCarried(p.card);
-        setOver(dropSpot(ev.clientX, ev.clientY, p.card.itemId));
-      };
-      const done = (ev: PointerEvent, dropped: boolean) => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", up);
-        window.removeEventListener("pointercancel", cancel);
-        const p = press.current;
-        press.current = null;
+      const end = () => {
         setCarried(null);
         setOver(null);
-        if (!p) {
-          return;
-        }
-        if (!p.moved) {
+      };
+      // The press itself — the slop, the click, Escape — is the one every
+      // board's hand-rolled drag shares (dragdrop.trackPointer).
+      trackPointer(e, {
+        start: (p) => {
+          setCarried(card);
+          setOver(dropSpot(p.x, p.y, card.itemId));
+        },
+        move: (p) => setOver(dropSpot(p.x, p.y, card.itemId)),
+        drop: (p) => {
+          end();
+          drop(card, dropSpot(p.x, p.y, card.itemId));
+        },
+        cancel: end,
+        click: () => {
           // The first click selects the card — the others see it — and a
           // click on the selected card opens it (#290).
-          if (clickOn(selectedRef.current === p.card.itemId) === "open") {
-            onOpen(p.card);
+          if (clickOn(selectedRef.current === card.itemId) === "open") {
+            onOpen(card);
           } else {
-            setSelectedId(p.card.itemId);
+            setSelectedId(card.itemId);
           }
-        } else if (dropped) {
-          drop(p.card, dropSpot(ev.clientX, ev.clientY, p.card.itemId));
-        }
-      };
-      const up = (ev: PointerEvent) => done(ev, true);
-      const cancel = (ev: PointerEvent) => done(ev, false);
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", up);
-      window.addEventListener("pointercancel", cancel);
+        },
+      });
     },
     [drop, onOpen],
   );
@@ -516,40 +498,31 @@ export function BacklogBoard({
         return;
       }
       e.preventDefault();
-      const start = { x: e.clientX, y: e.clientY };
-      let moved = false;
       const away = new Set(moving.map((c) => c.itemId));
-      const onMove = (ev: PointerEvent) => {
-        if (!moved && Math.abs(ev.clientX - start.x) < DRAG_SLOP && Math.abs(ev.clientY - start.y) < DRAG_SLOP) {
-          return;
-        }
-        moved = true;
-        setPlanCarry({ cards: moving, title });
-        setPlanOver(dropTarget(ev.clientX, ev.clientY, away));
-      };
-      const done = (ev: PointerEvent, dropped: boolean) => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", up);
-        window.removeEventListener("pointercancel", cancel);
+      const end = () => {
         setPlanCarry(null);
         setPlanOver(null);
-        if (!moved) {
-          click();
-        } else if (dropped) {
-          const target = dropTarget(ev.clientX, ev.clientY, away);
+      };
+      trackPointer(e, {
+        start: (p) => {
+          setPlanCarry({ cards: moving, title });
+          setPlanOver(dropTarget(p.x, p.y, away));
+        },
+        move: (p) => setPlanOver(dropTarget(p.x, p.y, away)),
+        drop: (p) => {
+          end();
+          const target = dropTarget(p.x, p.y, away);
           if (target !== null) {
             dropPlanned(moving, target || null);
           }
-        }
-      };
-      const up = (ev: PointerEvent) => done(ev, true);
-      const cancel = (ev: PointerEvent) => done(ev, false);
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", up);
-      window.addEventListener("pointercancel", cancel);
+        },
+        cancel: end,
+        click,
+      });
     },
     [dropPlanned],
   );
+
   // A card's click in Plans, as in Tasks: select, then open (#290).
   const clickCard = (c: CardModel) => () => {
     if (clickOn(selectedRef.current === c.itemId) === "open") {
