@@ -15,6 +15,8 @@ import { subtaskParent } from "../subtasks";
 import {
   aimAt,
   applySlot,
+  boxesWithoutGhost,
+  pointerInBase,
   markOf,
   resolveDrop,
   trackPointer,
@@ -23,10 +25,40 @@ import {
   type Drop,
   type DropContext,
   type GroupBox,
+  type Ghost,
   type Point,
   type RowBox,
 } from "../dragdrop";
 import { DragLayer, type DragLayerHandle } from "./DragLayer";
+import { Landing } from "./Landing";
+
+/** Where the landing card is drawn: in a group, before a row (null: at the
+ *  group's end), at the subtask indent when the drop nests the card. */
+interface LandingAt {
+  group: string;
+  before: string | null;
+  nested: boolean;
+}
+
+/** landingOf places a drop's landing card among the rows as drawn (the card
+ *  in hand still in its place): a slot before the row that follows it once
+ *  the card is taken out; a drop into a folded parent right under that
+ *  parent, as its last subtask. */
+function landingOf(drop: Drop | null, groups: readonly { key: string; ids: readonly string[] }[], active: string): LandingAt | null {
+  if (!drop) {
+    return null;
+  }
+  const ids = groups.find((g) => g.key === drop.group)?.ids ?? [];
+  const held = ids.filter((id) => id !== active);
+  if (drop.kind === "into") {
+    const at = held.indexOf(drop.parent);
+    return { group: drop.group, before: held[at + 1] ?? null, nested: true };
+  }
+  return { group: drop.group, before: held[drop.index] ?? null, nested: drop.under !== null };
+}
+
+const sameLanding = (a: LandingAt | null, b: LandingAt | null) =>
+  a === b || (!!a && !!b && a.group === b.group && a.before === b.before && a.nested === b.nested);
 
 /** A group is one drop container (a zone band, or an engineer×zone cell). */
 export interface BoardGroup<Meta> {
@@ -162,6 +194,8 @@ interface Flight {
   boxes: GroupBox[];
   aim: Aim | null;
   drop: Drop | null;
+  /** The landing card as drawn, which pushes the rows below it. */
+  ghost: Ghost | null;
   scrollers: HTMLElement[];
   frame: number | null;
   remeasure: number | null;
@@ -199,13 +233,15 @@ const clip = (b: Box, by: Box): Box => ({
 
 /**
  * SortableBoard is the Me and Team boards' drag (S22). A press on a card
- * that travels DRAG_SLOP lifts it: the card stays where it is, dimmed, a
- * copy follows the pointer, and nothing in the list moves. The groups and
- * rows are measured when the lift begins and again after a scroll or a
- * redraw (a parent folded for the flight, a watch frame); the target is read
- * off those boxes (dragdrop.aimAt / resolveDrop) and shown as one mark —
- * a line between rows, indented for a subtask place, or the card a drop
- * goes into, outlined. Letting go commits exactly what the mark showed.
+ * that travels DRAG_SLOP lifts it: the card stays where it is, dimmed, and
+ * a copy follows the pointer. Where it would land is the landing card drawn
+ * in its place among the rows (Landing, as on the Backlog), and a folded
+ * parent a drop goes into is outlined too. The groups and rows are measured
+ * when the lift begins and again after a scroll, a redraw (a parent folded
+ * for the flight, a watch frame) or a move of the landing card, always read
+ * as they stand without the landing card (dragdrop.boxesWithoutGhost), so
+ * the room it takes never reads as another target. Letting go commits
+ * exactly what the landing card showed.
  */
 export function SortableBoard<Meta>({
   groups,
@@ -228,6 +264,7 @@ export function SortableBoard<Meta>({
   const parentOf = parentOfProp ?? subtaskParent;
   const [lift, setLift] = useState<Lift | null>(null);
   const [overGroup, setOverGroup] = useState<string | null>(null);
+  const [landingAt, setLandingAt] = useState<LandingAt | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
   const layer = useRef<DragLayerHandle | null>(null);
   const flight = useRef<Flight | null>(null);
@@ -323,7 +360,17 @@ export function SortableBoard<Meta>({
     for (const b of boxes) {
       b.rows.sort((x, y) => x.top - y.top);
     }
-    f.boxes = boxes;
+    // The landing card pushes the rows below it: they are read where they
+    // stand without it, or the push would read as another target.
+    const el = root.current?.querySelector<HTMLElement>("[data-drag-ghost]");
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const gap = parseFloat(el.parentElement ? getComputedStyle(el.parentElement).rowGap : "") || 0;
+      f.ghost = { top: r.top, bottom: r.bottom, left: r.left, right: r.right, shift: r.height + gap };
+    } else {
+      f.ghost = null;
+    }
+    f.boxes = boxesWithoutGhost(boxes, f.ghost);
   };
 
   // Read the target at the pointer; redraw the mark only when it changed.
@@ -338,11 +385,20 @@ export function SortableBoard<Meta>({
       const t = byId.get(id);
       return !!t && (cg ? cg(f.lift.card, t) : true);
     };
-    f.aim = aimAt(f.boxes, f.pointer.x, f.pointer.y, f.aim, canInto);
+    // Over the landing card itself the aim holds.
+    const p = pointerInBase(f.pointer, f.ghost);
+    if (p === null) {
+      return;
+    }
+    f.aim = aimAt(f.boxes, p.x, p.y, f.aim, canInto);
     const drop = resolveDrop(f.aim, ctx);
     f.drop = drop;
-    layer.current?.mark(markOf(drop, f.boxes));
+    // The card a drop goes into is outlined as well: its landing card
+    // stands under it, folded away from its other subtasks.
+    layer.current?.mark(drop?.kind === "into" ? markOf(drop, f.boxes) : null);
     setOverGroup(drop?.group ?? null);
+    const next = landingOf(drop, ctx.groups, f.lift.id);
+    setLandingAt((cur) => (sameLanding(cur, next) ? cur : next));
   };
 
   const land = (f: Flight) => {
@@ -365,6 +421,7 @@ export function SortableBoard<Meta>({
     }
     setLift(null);
     setOverGroup(null);
+    setLandingAt(null);
     live.current.onDragActiveCard?.(null);
   };
 
@@ -451,6 +508,7 @@ export function SortableBoard<Meta>({
         f.boxes = [];
         f.aim = null;
         f.drop = null;
+        f.ghost = null;
         f.frame = null;
         f.remeasure = null;
         // The scrollers around the groups — the Team grid draws its own
@@ -504,6 +562,17 @@ export function SortableBoard<Meta>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lift, groups]);
 
+  // The landing card moved: the rows it pushes are measured again (without
+  // it). No new aim — the pointer has not moved, and the aim it would read
+  // is the one that placed the landing card.
+  useLayoutEffect(() => {
+    const f = flight.current;
+    if (f && lift) {
+      measure(f);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landingAt]);
+
   // A board unmounted mid-drag leaves nothing behind on the page.
   useEffect(
     () => () => {
@@ -542,11 +611,19 @@ export function SortableBoard<Meta>({
   const nodes = new Map<string, ReactNode>();
   for (const group of groups) {
     const gap = (at: number) => (renderGap && activeId === null ? renderGap(group, at) : null);
+    const here = lift && landingAt?.group === group.key ? landingAt : null;
+    const landing = (before: string | null) =>
+      here && here.before === before ? (
+        <div data-drag-ghost="" className={`drag-landing${here.nested ? " drag-landing-nested" : ""}`}>
+          <Landing card={lift!.card} />
+        </div>
+      ) : null;
     const body = (
       <>
         {gap(0)}
         {group.cards.map((c, i) => (
           <Fragment key={c.itemId}>
+            {landing(c.itemId)}
             {renderHead?.(c, group)}
             <Row
               id={c.itemId}
@@ -562,6 +639,7 @@ export function SortableBoard<Meta>({
             {gap(i + 1)}
           </Fragment>
         ))}
+        {landing(null)}
       </>
     );
     nodes.set(

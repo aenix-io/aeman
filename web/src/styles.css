@@ -810,11 +810,11 @@ select {
 }
 
 /* ---- The Me and Team boards' drag (SortableBoard, dragdrop.ts) ----
-   Nothing in the list moves while a card is dragged: the card stays where
-   it is, dimmed; a copy follows the pointer (fixed, moved by its transform);
-   and where it would land is one mark drawn over the rows that takes no
-   room — a line in a gap, indented for a subtask place, or the card a drop
-   goes into, outlined. */
+   The card stays where it is, dimmed; a copy follows the pointer (fixed,
+   moved by its transform); and where it would land is shown as
+   the landing card in its place among the rows (the rows below it make
+   room; the aim reads them as they stand without it) and, for a drop into a
+   folded parent, that parent outlined. */
 .drag-board {
   display: contents;
 }
@@ -851,6 +851,23 @@ body.board-dragging * {
   background: var(--accent);
   pointer-events: none;
   z-index: 999;
+}
+
+/* Where the card would land: the card itself, outlined, in its place among
+   the rows (Landing, as on the Backlog) — the width of a day board's card,
+   at the subtask indent when the drop nests it. */
+.drag-landing .card.backlog-card {
+  width: 500px;
+}
+
+.drag-landing-nested {
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+
+.drag-landing-nested .card.backlog-card {
+  width: 476px;
 }
 
 .drag-mark-box {
