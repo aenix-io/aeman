@@ -108,13 +108,13 @@ interface SortableBoardProps<Meta> {
   /** Commit a drop at a place among the cards: persist zone/engineer/position
    *  optimistically. */
   onDrop: (result: DropResult<Meta>) => void;
-  /** Commit a drop INTO a card (its middle): the dragged card becomes its
+  /** Commit a drop INTO a card (its right part): the dragged card becomes its
    *  subtask. Absent, no card takes a drop into it. */
   onGroupDrop?: (card: CardModel, parentId: string) => void;
   /** Fires with the lifted card's itemId on drag start and null when the drag
    *  settles — the board folds an expanded parent for the flight. */
   onDragActiveCard?: (cardId: string | null) => void;
-  /** Whether the active card may be dropped INTO the target (its middle). */
+  /** Whether the active card may be dropped INTO the target (its right part). */
   canGroup?: (active: CardModel, target: CardModel) => boolean;
   /** Whether the active card may land at a place under this parent row —
    *  next to one of its subtasks, or right after it. Never asked of the

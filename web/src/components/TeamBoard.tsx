@@ -165,9 +165,8 @@ export function TeamBoard({
   const [removeChoice, setRemoveChoice] = useState<CardModel | null>(null);
   const [sprintMenuOpen, setSprintMenuOpen] = useState(false);
   const sprintRef = useRef<HTMLDivElement | null>(null);
-  // Subtask UI state: manually expanded parents, the card a drag would group
-  // under (its middle band is hovered — the card highlights), and the parent
-  // whose add-subtask form is open (the + button flow).
+  // Subtask UI state: manually expanded parents, and the parent whose
+  // add-subtask form is open (the + button flow).
   const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set());
   // "Group by plan": the groups unfolded (folded by default) and the one
   // whose add-a-task form is open, by head row id (grouping.planRowId).
@@ -677,7 +676,7 @@ export function TeamBoard({
     });
   };
 
-  // A card dropped on a head's middle band joins that plan item, in the head's
+  // A card dropped on a head's right part joins that plan item, in the head's
   // cell — the way a card dropped on a task becomes its subtask.
   const handleGroupedJoin = (card: CardModel, rowId: string) => {
     const h = plan.current.heads.get(rowId);
@@ -712,7 +711,7 @@ export function TeamBoard({
       });
   };
 
-  // A head's middle band takes a task that may change its plan item: not a
+  // A head's right part takes a task that may change its plan item: not a
   // review card (its place is its task's), not a head.
   const canJoinPlan = (active: CardModel, target: CardModel) =>
     isPlanRow(target.itemId) &&
@@ -813,7 +812,7 @@ export function TeamBoard({
 
   // A card may take the dragged card as a subtask unless depth would exceed
   // one level (the target is already a subtask, or the dragged card has its
-  // own subtasks) — the middle-band group drop only offers valid targets.
+  // own subtasks) — a drop onto a card's right part only offers valid targets.
   const canGroup = (active: CardModel, target: CardModel) =>
     !isSubtask(target) &&
     target.itemId !== subtaskParent(active) &&

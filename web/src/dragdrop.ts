@@ -13,16 +13,25 @@
 //
 // What a place means is the row it is next to (resolveDrop): before or
 // after a top-level row is top-level, before or after a subtask is a
-// sibling under the same parent, the middle of a row is INTO it (it becomes
+// sibling under the same parent, the RIGHT part of a row is INTO it (it becomes
 // that card's subtask: the first one of an unfolded parent, the last of a
 // folded one) — so a subtask leaves its parent by being put next to a
 // top-level card, and moves to another parent by being dropped on it.
 
-import { AIM_SLACK, zoneOf } from "./strategy";
+import { AIM_SLACK } from "./strategy";
 
 /** How far the pointer must travel before a press on a card becomes a drag;
  *  a press that stays put is a click. */
 export const DRAG_SLOP = 4;
+
+/** Where across a row its RIGHT part begins, as a fraction of its width:
+ *  held there, the card goes UNDER that row — the reach to the right that
+ *  has always meant "make it a subtask" on these boards. */
+export const INTO_LINE = 0.6;
+
+/** How far, as a fraction of a row's width, the pointer must go past
+ *  INTO_LINE before an aim held on one side of it changes to the other. */
+export const INTO_SLACK = 0.04;
 
 export interface Box {
   top: number;
@@ -53,7 +62,7 @@ export interface Aim {
 
 const inside = (b: Box, x: number, y: number) => x >= b.left && x < b.right && y >= b.top && y < b.bottom;
 
-/** halfOf splits a row that takes nothing into it in two: before its middle
+/** halfOf splits a row (its left part) in two: before its middle
  *  and after it, the line pushed AIM_SLACK away from the half it held. */
 function halfOf(fraction: number, held?: Aim["zone"]): "before" | "after" {
   const line = 0.5 + (held === "before" ? AIM_SLACK : held === "after" ? -AIM_SLACK : 0);
@@ -62,12 +71,14 @@ function halfOf(fraction: number, held?: Aim["zone"]): "before" | "after" {
 
 /** aimAt reads the pointer against the measured groups. The group is the
  *  one the pointer is in (none: no aim). Within it, the row the aim stood
- *  on (prev) is held until the pointer is AIM_SLACK of a row past its edge,
- *  and the part of the row it stood on until it is AIM_SLACK past that
- *  part's line — a slow aim that wobbles a pixel or two keeps what it had.
- *  A row takes a middle part (into) only when canInto says so; any other
- *  row is cut in two halves. A gap between rows is before the lower one,
- *  and below the last row is the group's end. */
+ *  on (prev) is held until the pointer is AIM_SLACK of a row past its edge.
+ *  A row's RIGHT part (from INTO_LINE of its width) is INTO it where
+ *  canInto says so; its left part — the whole row where nothing goes into
+ *  it — is before it in its top half and after it in its bottom half. Each
+ *  line is held: the aim changes side only once the pointer is INTO_SLACK
+ *  (across) or AIM_SLACK (down) past it, so a wobble keeps what it had. A
+ *  gap between rows is before the lower one, and below the last row is the
+ *  group's end. */
 export function aimAt(
   groups: readonly GroupBox[],
   x: number,
@@ -97,10 +108,14 @@ export function aimAt(
   }
   const held = prev && prev.group === g.key && prev.row === row.id ? prev.zone : undefined;
   const fraction = (y - row.top) / Math.max(row.bottom - row.top, 1);
-  const zone = canInto(row.id)
-    ? zoneOf(fraction, held === "end" ? undefined : held)
-    : halfOf(fraction, held);
-  return { group: g.key, row: row.id, zone };
+  if (canInto(row.id)) {
+    const across = (x - row.left) / Math.max(row.right - row.left, 1);
+    const line = INTO_LINE + (held === "into" ? -INTO_SLACK : held === "before" || held === "after" ? INTO_SLACK : 0);
+    if (across >= line) {
+      return { group: g.key, row: row.id, zone: "into" };
+    }
+  }
+  return { group: g.key, row: row.id, zone: halfOf(fraction, held) };
 }
 
 /** What the board is and what it allows, for the card in hand. */
@@ -159,7 +174,7 @@ export function resolveDrop(aim: Aim | null, ctx: DropContext): Drop | null {
     if (aim.row === null || aim.row === active || aim.row === own || !ctx.canNest(aim.row)) {
       return null;
     }
-    // An unfolded parent's subtasks are rows of their own: its middle is
+    // An unfolded parent's subtasks are rows of their own: its right part is
     // the first place under it, a place like any other among them. Only a
     // folded parent, whose subtasks are not drawn, takes the card at the end.
     const i = ids.indexOf(aim.row);
