@@ -115,7 +115,13 @@ describe("the shared work-status fixture", () => {
       status: string;
       matches?: string[];
     }[];
-    plans: { name: string; hierarchy: "no-items" | "backlog" | "in-progress" | "done"; locked?: boolean; matches: string[] }[];
+    plans: {
+      name: string;
+      hierarchy: "no-items" | "backlog" | "in-progress" | "done";
+      locked?: boolean;
+      byMarks?: boolean;
+      matches: string[];
+    }[];
   };
   const fixture = JSON.parse(
     readFileSync(fileURLToPath(new URL("../../pkg/board/testdata/work_status.json", import.meta.url)), "utf8"),
@@ -147,7 +153,7 @@ describe("the shared work-status fixture", () => {
   });
   // What a plan item answers by itself: no-items, locked — never when done.
   it.each(fixture.plans.map((p) => [p.name, p] as const))("plan %s", (_name, p) => {
-    const got = planStatuses(p.hierarchy, !!p.locked);
+    const got = planStatuses(p.hierarchy, !!p.locked, !!p.byMarks);
     expect([...got].sort()).toEqual([...p.matches].sort());
     if (p.hierarchy === "done") {
       expect(got.some((s) => HIDE_DONE.includes(s))).toBe(false);

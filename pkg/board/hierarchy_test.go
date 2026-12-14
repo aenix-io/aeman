@@ -1,7 +1,10 @@
 package board
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -481,5 +484,56 @@ func TestTheStrategyIsAView(t *testing.T) {
 	}
 	if ScopedByTeam(ViewStrategy) {
 		t.Fatal("the Strategy board is board-wide")
+	}
+}
+
+// TestThePlanRollUpMatchesTheSharedFixture is H16 on the table web/src
+// shares (strategy.test.ts): a plan item marked done counts as one finished
+// item while nothing is under it, and is not counted once something is —
+// the work under it decides, the mark never hides it.
+func TestThePlanRollUpMatchesTheSharedFixture(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("testdata/plan_rollup.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct {
+		Cases []struct {
+			Name  string `json:"name"`
+			Cards []Card `json:"cards"`
+			Want  map[string]struct {
+				Status string `json:"status"`
+				Done   int    `json:"done"`
+				Total  int    `json:"total"`
+			} `json:"want"`
+			DoneByItself []string `json:"doneByItself"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &fx); err != nil {
+		t.Fatal(err)
+	}
+	if len(fx.Cases) == 0 {
+		t.Fatal("the fixture has no cases")
+	}
+	for _, tc := range fx.Cases {
+		ix := NewIndex(Board{Cards: tc.Cards})
+		for id, want := range tc.Want {
+			c, ok := ix.Find(id)
+			if !ok {
+				t.Fatalf("%s: no card %s", tc.Name, id)
+			}
+			st, done, total := ix.HierarchyStatus(c)
+			if st != want.Status || done != want.Done || total != want.Total {
+				t.Errorf("%s: %s is %s %d/%d, want %s %d/%d", tc.Name, id, st, done, total, want.Status, want.Done, want.Total)
+			}
+			// A visitor who reads every card computes the same.
+			st, done, total = ix.HierarchyStatusAs(c, func(Card) bool { return true })
+			if st != want.Status || done != want.Done || total != want.Total {
+				t.Errorf("%s: %s as a visitor is %s %d/%d, want %s %d/%d", tc.Name, id, st, done, total, want.Status, want.Done, want.Total)
+			}
+			if got, want := ix.DoneByMarks(c), slices.Contains(tc.DoneByItself, id); got != want {
+				t.Errorf("%s: DoneByMarks(%s) = %v, want %v", tc.Name, id, got, want)
+			}
+		}
 	}
 }

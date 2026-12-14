@@ -385,16 +385,17 @@ func (f strategyStatus) task(c board.Card) bool {
 }
 
 // plan reports a planning card that answers the filter BY ITSELF — no-items,
-// locked (board.PlanStatuses); the work statuses it answers by its tasks.
+// locked, done by marks alone (board.PlanStatuses); the work statuses it
+// answers by its tasks.
 func (f strategyStatus) plan(p board.Card) bool {
 	if f.set == nil {
 		return true
 	}
-	if !f.set[board.StatusFilterLocked] && !f.set[board.StatusFilterNoItems] {
+	if !f.set[board.StatusFilterLocked] && !f.set[board.StatusFilterNoItems] && !f.set[board.WorkStatusDone] {
 		return false
 	}
 	rollUp, _, _ := f.ix.HierarchyStatus(p)
-	return f.anyOf(board.PlanStatuses(rollUp, f.locked(p)))
+	return f.anyOf(board.PlanStatuses(rollUp, f.locked(p), f.ix.DoneByMarks(p)))
 }
 
 // CheckStatus refuses a status selector naming anything but the status

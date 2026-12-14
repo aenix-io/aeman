@@ -117,8 +117,34 @@ board (the leaf tasks), so a listing builds one `board.Index` — the cards
 by id and by parent — and asks it of every card, and a change announces
 its ancestors with resources built once for every watcher; asked card by
 card it was a walk of the board per card, per watcher. Nobody sets a
-status by hand at this stage; the Strategy board and the card's own pane show
-the derived one.
+status by hand on a plan item with work under it; the Strategy board and the
+card's own pane show the derived one.
+
+### A plan item with nothing under it can be marked done (H16)
+
+Some plan items are finished without a task ever being filed under them: the
+work was done before the board, or it lived elsewhere. Derived from nothing,
+such an item reads *no items* forever, and Hide done keeps it, rightly, as
+work not yet broken down. So a plan item NOTHING is under — no task at any
+depth — can be MARKED DONE: it carries `doneAt`, the day the mark was set,
+the field a task carries when it reaches 100. The mark is set through a
+task's own door (progress 100: `PATCH progress`, MCP `update_card
+progress=100`, the badge menu's **Done**) and taken off through a task's
+(**Reopen**); a plan item with a task under it, open or finished, is refused
+(422 `planningCard`): its tasks answer for it.
+
+The roll-up counts a mark as ONE FINISHED ITEM while nothing is under the
+marked item — no leaf task and no other mark that counts — and as nothing
+otherwise. So two marked epics make the initiative above them done 2/2; a
+marked epic beside open work is one done item of the initiative; and a mark
+over work counts for nothing — WORK FILED UNDER A MARKED PLAN ITEM DECIDES
+ITS STATUS AGAIN, with no write, and the item is done once that work is. The
+mark is not taken off by the work (that would couple every door that files a
+task, and every direct writer, to the marks above it); Reopen is the only
+thing that clears it, and the badge offers it while the mark is there. A plan
+item done by marks alone answers the Strategy board's Done filter by itself
+— it has no task to answer for it — and Hide done leaves it out; a card
+waiting for it (`dependsOn`) is free.
 
 ## Project cards lived on the Project board, and nowhere else (removed)
 

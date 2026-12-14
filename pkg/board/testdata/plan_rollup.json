@@ -1,0 +1,120 @@
+{
+  "comment": "One table for a plan item's roll-up on both sides: board.Index.HierarchyStatus (H5, H16) and web/src/strategy.ts rollUpOf. The items a plan item counts are its LEAF TASKS (a task whose parent is a plan item in its subtree; a subtask and a review card are not) and the plan items in its subtree, itself included, that were MARKED DONE (`doneAt`) and have nothing under them: no leaf task and no other such mark. A mark counts as one complete item. A mark over work is not one: the work decides. `want` is each plan item's {status, done, total}; `doneByItself` the plan items whose `done` comes from marks alone (no leaf task under them), which the Strategy board's Done filter matches by themselves.",
+  "cases": [
+    {
+      "name": "an empty epic marked done is done",
+      "cards": [{ "itemId": "e", "type": "epic", "doneAt": "2026-12-01" }],
+      "want": { "e": { "status": "done", "done": 1, "total": 1 } },
+      "doneByItself": ["e"]
+    },
+    {
+      "name": "an empty epic nobody marked has no items",
+      "cards": [{ "itemId": "e", "type": "epic" }],
+      "want": { "e": { "status": "no-items", "done": 0, "total": 0 } },
+      "doneByItself": []
+    },
+    {
+      "name": "a task under a marked epic decides: the mark is not counted",
+      "cards": [
+        { "itemId": "e", "type": "epic", "doneAt": "2026-12-01" },
+        { "itemId": "t", "parent": "e", "parked": true }
+      ],
+      "want": { "e": { "status": "backlog", "done": 0, "total": 1 } },
+      "doneByItself": []
+    },
+    {
+      "name": "a task in work under a marked epic makes it in progress",
+      "cards": [
+        { "itemId": "e", "type": "epic", "doneAt": "2026-12-01" },
+        { "itemId": "t", "parent": "e", "sprintStart": "2026-11-30" }
+      ],
+      "want": { "e": { "status": "in-progress", "done": 0, "total": 1 } },
+      "doneByItself": []
+    },
+    {
+      "name": "a done task under a marked epic is counted, not the mark",
+      "cards": [
+        { "itemId": "e", "type": "epic", "doneAt": "2026-12-01" },
+        { "itemId": "t", "parent": "e", "progress": 100 }
+      ],
+      "want": { "e": { "status": "done", "done": 1, "total": 1 } },
+      "doneByItself": []
+    },
+    {
+      "name": "two marked epics make the initiative above done",
+      "cards": [
+        { "itemId": "i", "type": "initiative" },
+        { "itemId": "e1", "type": "epic", "parent": "i", "doneAt": "2026-11-20" },
+        { "itemId": "e2", "type": "epic", "parent": "i", "doneAt": "2026-12-01" }
+      ],
+      "want": {
+        "i": { "status": "done", "done": 2, "total": 2 },
+        "e1": { "status": "done", "done": 1, "total": 1 },
+        "e2": { "status": "done", "done": 1, "total": 1 }
+      },
+      "doneByItself": ["i", "e1", "e2"]
+    },
+    {
+      "name": "a marked epic beside open work is one done item of the initiative",
+      "cards": [
+        { "itemId": "i", "type": "initiative" },
+        { "itemId": "e1", "type": "epic", "parent": "i", "doneAt": "2026-11-20" },
+        { "itemId": "e2", "type": "epic", "parent": "i" },
+        { "itemId": "t", "parent": "e2", "sprintStart": "2026-11-30" }
+      ],
+      "want": {
+        "i": { "status": "in-progress", "done": 1, "total": 2 },
+        "e1": { "status": "done", "done": 1, "total": 1 },
+        "e2": { "status": "in-progress", "done": 0, "total": 1 }
+      },
+      "doneByItself": ["e1"]
+    },
+    {
+      "name": "a marked initiative over marked epics counts the epics, not itself",
+      "cards": [
+        { "itemId": "i", "type": "initiative", "doneAt": "2026-12-01" },
+        { "itemId": "e1", "type": "epic", "parent": "i", "doneAt": "2026-11-20" }
+      ],
+      "want": {
+        "i": { "status": "done", "done": 1, "total": 1 },
+        "e1": { "status": "done", "done": 1, "total": 1 }
+      },
+      "doneByItself": ["i", "e1"]
+    },
+    {
+      "name": "a marked initiative over an empty epic nobody marked counts itself",
+      "cards": [
+        { "itemId": "i", "type": "initiative", "doneAt": "2026-12-01" },
+        { "itemId": "e1", "type": "epic", "parent": "i" }
+      ],
+      "want": {
+        "i": { "status": "done", "done": 1, "total": 1 },
+        "e1": { "status": "no-items", "done": 0, "total": 0 }
+      },
+      "doneByItself": ["i"]
+    },
+    {
+      "name": "a marked goal over open work under an epic is not done",
+      "cards": [
+        { "itemId": "g", "type": "goal", "doneAt": "2026-12-01" },
+        { "itemId": "e", "type": "epic", "parent": "g" },
+        { "itemId": "t", "parent": "e", "parked": true }
+      ],
+      "want": {
+        "g": { "status": "backlog", "done": 0, "total": 1 },
+        "e": { "status": "backlog", "done": 0, "total": 1 }
+      },
+      "doneByItself": []
+    },
+    {
+      "name": "a subtask or a review card under a marked epic is not a task under it",
+      "cards": [
+        { "itemId": "e", "type": "epic", "doneAt": "2026-12-01" },
+        { "itemId": "x", "parent": "other" },
+        { "itemId": "r", "parent": "e", "reviewOf": "x" }
+      ],
+      "want": { "e": { "status": "done", "done": 1, "total": 1 } },
+      "doneByItself": ["e"]
+    }
+  ]
+}
