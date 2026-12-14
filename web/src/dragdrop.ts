@@ -24,10 +24,6 @@ import { AIM_SLACK, zoneOf } from "./strategy";
  *  a press that stays put is a click. */
 export const DRAG_SLOP = 4;
 
-/** How far right of the rows the mark of a subtask place is drawn: the
- *  subtask rows' own indent (.subtask-indent, .group-member). */
-export const SUBTASK_INDENT = 24;
-
 export interface Box {
   top: number;
   bottom: number;
@@ -126,8 +122,8 @@ export interface DropContext {
 
 /** Drop is what letting go there does: go INTO a card (become its subtask),
  *  or land at a slot — the index in the group's list without the card in
- *  hand, under a parent or top-level (under null). row and edge say where
- *  the slot's mark is drawn. */
+ *  hand, under a parent or top-level (under null). row and edge name the
+ *  row the slot was aimed at, and which side of it. */
 export type Drop =
   | { kind: "into"; group: string; parent: string }
   | {
@@ -142,8 +138,9 @@ export type Drop =
 /** resolveDrop turns an aim into what the drop would do, or null where a
  *  drop does nothing or is not allowed — the card's own place, its own
  *  subtasks, into itself or into its own parent, a parent it may not sit
- *  under, a group it may not cross into. The mark is drawn from this same
- *  answer and the drop commits it, so what is shown is what happens. */
+ *  under, a group it may not cross into. The landing card is drawn from
+ *  this same answer and the drop commits it, so what is shown is what
+ *  happens. */
 export function resolveDrop(aim: Aim | null, ctx: DropContext): Drop | null {
   if (!aim) {
     return null;
@@ -232,51 +229,6 @@ export function applySlot(
     }
     return { key: g.key, ids };
   });
-}
-
-/** The mark a drop draws: a line across the rows, or a row outlined. */
-export type Mark =
-  | { kind: "line"; top: number; left: number; right: number }
-  | ({ kind: "box" } & Box);
-
-/** markOf places a drop's mark on the measured rows: a slot's line in the
- *  middle of the gap it stands in (just past the row at either end of the
- *  list, near the top of an empty group), indented when the card lands as
- *  a subtask; the card a drop goes into, outlined. */
-export function markOf(drop: Drop | null, groups: readonly GroupBox[]): Mark | null {
-  if (!drop) {
-    return null;
-  }
-  const g = groups.find((b) => b.key === drop.group);
-  if (!g) {
-    return null;
-  }
-  if (drop.kind === "into") {
-    const r = g.rows.find((b) => b.id === drop.parent);
-    return r ? { kind: "box", top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null;
-  }
-  const indent = drop.under !== null ? SUBTASK_INDENT : 0;
-  if (drop.edge === "end" || drop.row === null) {
-    const last = g.rows[g.rows.length - 1];
-    if (!last) {
-      return { kind: "line", top: g.top + 4, left: g.left + indent, right: g.right };
-    }
-    return { kind: "line", top: last.bottom + 2, left: last.left + indent, right: last.right };
-  }
-  const i = g.rows.findIndex((b) => b.id === drop.row);
-  const r = g.rows[i];
-  if (!r) {
-    return null;
-  }
-  let top: number;
-  if (drop.edge === "top") {
-    const above = g.rows[i - 1];
-    top = above ? (above.bottom + r.top) / 2 : r.top - 2;
-  } else {
-    const below = g.rows[i + 1];
-    top = below ? (r.bottom + below.top) / 2 : r.bottom + 2;
-  }
-  return { kind: "line", top, left: r.left + indent, right: r.right };
 }
 
 // ---- the landing card ----

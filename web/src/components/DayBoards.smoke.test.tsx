@@ -322,9 +322,9 @@ describe("the Me board's N more tasks", () => {
 
 // The day boards' drag (S22): every card is a row the board measures and
 // a press lifts — but a RECORD, what a card was on a day its team has moved
-// past, does not move. The rows carry no transform of their own: nothing
-// in the list moves while a card is dragged, the copy and the mark are
-// drawn over it (dragdrop.ts).
+// past, does not move. The rows carry no transform of their own and nothing
+// follows the pointer: where a card would land is the landing card drawn
+// among the rows (dragdrop.ts), as on the Backlog.
 describe("the day boards' drag", () => {
   const team = (cards: Card[]) =>
     renderToStaticMarkup(
@@ -362,10 +362,15 @@ describe("the day boards' drag", () => {
     expect(t).toContain('data-drag-row="rec" data-drag-group="bob::gray" class="drag-row"');
   });
 
-  it("draws no copy and no mark until a card is lifted, and moves no row", () => {
+  it("draws no landing card until a card is lifted, and moves no row", () => {
     const t = team([card({ itemId: "a", zone: "gray" })]);
-    expect(t).not.toContain("drag-copy");
-    expect(t).not.toContain("drag-mark");
+    expect(t).not.toContain("data-drag-ghost");
     expect(t).not.toMatch(/data-drag-row="a"[^>]*style=/);
+  });
+
+  it("has nothing that follows the pointer — as on the Backlog, the landing card is all a drag draws", () => {
+    const css = readFileSync(fileURLToPath(new URL("../styles.css", import.meta.url)), "utf8");
+    expect(css).not.toMatch(/\.drag-copy|\.dnd-overlay|\.drag-mark/);
+    expect(css).toMatch(/\.drag-landing/);
   });
 });

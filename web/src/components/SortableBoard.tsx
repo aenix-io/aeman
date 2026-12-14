@@ -17,7 +17,6 @@ import {
   applySlot,
   boxesWithoutGhost,
   pointerInBase,
-  markOf,
   resolveDrop,
   trackPointer,
   type Aim,
@@ -29,7 +28,6 @@ import {
   type Point,
   type RowBox,
 } from "../dragdrop";
-import { DragLayer, type DragLayerHandle } from "./DragLayer";
 import { Landing } from "./Landing";
 
 /** Where the landing card is drawn: in a group, before a row (null: at the
@@ -96,8 +94,6 @@ interface SortableBoardProps<Meta> {
   ) => ReactNode;
   /** Renders a single card (without the drag wiring — that is added here). */
   renderCard: (card: CardModel, group: BoardGroup<Meta>) => ReactNode;
-  /** Renders the lifted card's copy that follows the pointer. */
-  renderOverlay: (card: CardModel) => ReactNode;
   /** Renders what stands above a card without moving with it. Not part of
    *  the card's drag. */
   renderHead?: (card: CardModel, group: BoardGroup<Meta>) => ReactNode;
@@ -183,9 +179,6 @@ interface Lift {
   id: string;
   card: CardModel;
   from: string;
-  grab: Point;
-  width: number;
-  start: Point;
 }
 
 interface Flight {
@@ -233,10 +226,10 @@ const clip = (b: Box, by: Box): Box => ({
 
 /**
  * SortableBoard is the Me and Team boards' drag (S22). A press on a card
- * that travels DRAG_SLOP lifts it: the card stays where it is, dimmed, and
- * a copy follows the pointer. Where it would land is the landing card drawn
- * in its place among the rows (Landing, as on the Backlog), and a folded
- * parent a drop goes into is outlined too. The groups and rows are measured
+ * that travels DRAG_SLOP lifts it: the card stays where it is, dimmed, the
+ * cursor says it is held, and nothing follows the pointer — as on the
+ * Backlog, where it would land is the one thing drawn: the landing card in
+ * its place among the rows (Landing), a plan group's head included. The groups and rows are measured
  * when the lift begins and again after a scroll, a redraw (a parent folded
  * for the flight, a watch frame) or a move of the landing card, always read
  * as they stand without the landing card (dragdrop.boxesWithoutGhost), so
@@ -247,7 +240,6 @@ export function SortableBoard<Meta>({
   groups,
   renderGroup,
   renderCard,
-  renderOverlay,
   renderLayout,
   renderGap,
   renderHead,
@@ -266,7 +258,6 @@ export function SortableBoard<Meta>({
   const [overGroup, setOverGroup] = useState<string | null>(null);
   const [landingAt, setLandingAt] = useState<LandingAt | null>(null);
   const root = useRef<HTMLDivElement | null>(null);
-  const layer = useRef<DragLayerHandle | null>(null);
   const flight = useRef<Flight | null>(null);
 
   // Fast id → card lookup across every group.
@@ -393,9 +384,6 @@ export function SortableBoard<Meta>({
     f.aim = aimAt(f.boxes, p.x, p.y, f.aim, canInto);
     const drop = resolveDrop(f.aim, ctx);
     f.drop = drop;
-    // The card a drop goes into is outlined as well: its landing card
-    // stands under it, folded away from its other subtasks.
-    layer.current?.mark(drop?.kind === "into" ? markOf(drop, f.boxes) : null);
     setOverGroup(drop?.group ?? null);
     const next = landingOf(drop, ctx.groups, f.lift.id);
     setLandingAt((cur) => (sameLanding(cur, next) ? cur : next));
@@ -491,15 +479,7 @@ export function SortableBoard<Meta>({
     if (!card) {
       return;
     }
-    const r = e.currentTarget.getBoundingClientRect();
-    const l: Lift = {
-      id,
-      card,
-      from: group,
-      grab: { x: e.clientX - r.left, y: e.clientY - r.top },
-      width: r.width,
-      start: { x: e.clientX, y: e.clientY },
-    };
+    const l: Lift = { id, card, from: group };
     const f = {} as Flight;
     f.end = trackPointer(e, {
       start: (p) => {
@@ -530,12 +510,11 @@ export function SortableBoard<Meta>({
         document.body.classList.add("board-dragging");
         window.addEventListener("scroll", f.onScroll, true);
         f.frame = requestAnimationFrame(() => edgeScroll(f));
-        setLift({ ...l, start: p });
+        setLift(l);
         live.current.onDragActiveCard?.(id);
       },
       move: (p) => {
         f.pointer = p;
-        layer.current?.move(p);
         aim(f);
       },
       drop: (p) => {
@@ -656,11 +635,6 @@ export function SortableBoard<Meta>({
     // if it were not there.
     <div ref={root} className="drag-board">
       {scrollClassName ? <div className={scrollClassName}>{laid}</div> : laid}
-      {lift && (
-        <DragLayer ref={layer} grab={lift.grab} width={lift.width} at={lift.start}>
-          {renderOverlay(lift.card)}
-        </DragLayer>
-      )}
     </div>
   );
 }

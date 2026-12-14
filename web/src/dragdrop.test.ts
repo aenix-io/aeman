@@ -2,11 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   aimAt,
   applySlot,
-  markOf,
   resolveDrop,
   trackPointer,
   DRAG_SLOP,
-  SUBTASK_INDENT,
   type Aim,
   type DropContext,
   type GroupBox,
@@ -214,43 +212,6 @@ describe("the order a slot drop leaves", () => {
       { key: "z", ids: ["A", "C"] },
       { key: "y", ids: ["B", "D"] },
     ]);
-  });
-});
-
-describe("the mark a drop draws over the rows", () => {
-  const g = group("z", ["A", "a1", "B"], 0, 10, 200);
-
-  it("draws a line in the middle of the gap between two rows", () => {
-    const mark = markOf({ kind: "slot", group: "z", index: 2, under: null, row: "B", edge: "top" }, [g]);
-    expect(mark).toEqual({ kind: "line", top: (rowAt(g, "a1").bottom + rowAt(g, "B").top) / 2, left: 10, right: 210 });
-  });
-
-  it("indents the line when the card would land as a subtask", () => {
-    const mark = markOf({ kind: "slot", group: "z", index: 2, under: "A", row: "a1", edge: "bottom" }, [g]);
-    expect(mark).toMatchObject({ kind: "line", left: 10 + SUBTASK_INDENT });
-  });
-
-  it("draws a line under the last row, or at the top of an empty group, for the end", () => {
-    expect(markOf({ kind: "slot", group: "z", index: 3, under: null, row: null, edge: "end" }, [g])).toMatchObject({
-      kind: "line",
-      top: rowAt(g, "B").bottom + 2,
-    });
-    const empty = group("e", [], 100, 10);
-    expect(markOf({ kind: "slot", group: "e", index: 0, under: null, row: null, edge: "end" }, [empty])).toMatchObject({
-      kind: "line",
-      top: 104,
-    });
-  });
-
-  it("outlines the card a drop goes into", () => {
-    const b = rowAt(g, "B");
-    expect(markOf({ kind: "into", group: "z", parent: "B" }, [g])).toEqual({
-      kind: "box",
-      top: b.top,
-      bottom: b.bottom,
-      left: b.left,
-      right: b.right,
-    });
   });
 });
 

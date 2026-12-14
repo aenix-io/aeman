@@ -2109,21 +2109,6 @@ export function TeamBoard({
         canNest={groupByParent ? canSitInPlan : canGroup}
         renderCard={(card) => (groupByParent ? renderGroupedRow(card) : withSubs(card, renderGridCard(card)))}
         parentOf={groupByParent ? (c) => plan.current.parent.get(c.itemId) : undefined}
-          renderOverlay={(card) => isPlanRow(card.itemId) ? renderGroupedRow(card) : (
-            <Card
-              card={card}
-              record={!!card.asOf}
-              selectedBy={selectedByFor(card)}
-              onLoadLinks={loadCardLinks}
-              selected={false}
-              onSelect={() => {}}
-              onProgress={() => {}}
-              onDelete={() => {}}
-              onStage={() => {}}
-              onInProgress={() => {}}
-              onOpen={() => {}}
-            />
-          )}
           renderGap={(group, at) => {
             // The insert "+" in every gap of a cell (insertgap.ts): the card
             // typed there is the cell's — its person, its band — and lands

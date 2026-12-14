@@ -2244,20 +2244,6 @@ export function MeBoard({
               // placeholder never opens a gap the drop would refuse.
               canMoveTo={(_c, from, to) => sortableWithin(from.zone, to.zone)}
               renderCard={(card) => (groupByParent ? renderGroupedRow(card) : withSubs(card, renderMeCard(card)))}
-              renderOverlay={(card) => isPlanRow(card.itemId) ? renderGroupedRow(card) : (
-                <Card
-                  card={card}
-                  record={!!card.asOf}
-                  onLoadLinks={loadCardLinks}
-                  selected={false}
-                  onSelect={() => {}}
-                  onProgress={() => {}}
-                  onDelete={() => {}}
-                  onStage={() => {}}
-                  onInProgress={() => {}}
-                  onOpen={() => {}}
-                />
-              )}
               renderGap={(group, at) => {
                 // The insert "+" in the gaps of the ONE band the Me board adds
                 // in, the unplanned one (insertgap.gapsInZone): the card
