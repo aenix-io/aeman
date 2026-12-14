@@ -2099,6 +2099,7 @@ export function TeamBoard({
       <SortableBoard<TeamMeta>
         groups={groups}
         isRecord={(c) => !!c.asOf}
+        hasSubtasks={(c) => !groupByParent && (childrenOf.get(c.itemId) ?? []).length > 0}
         onDrop={groupByParent ? handleGroupedDrop : handleDrop}
         onGroupDrop={groupByParent ? handleGroupedJoin : handleGroup}
         onDragActiveCard={groupByParent ? handlePlanDragActive : handleDragActive}

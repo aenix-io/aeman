@@ -226,6 +226,41 @@ describe("a drag on the day boards, driven by the pointer", () => {
   });
 });
 
+describe("the landing card of a parent", () => {
+  const drawWith = (groups: BoardGroup<Meta>[], parents: Set<string>) =>
+    draw(
+      <SortableBoard<Meta>
+        groups={groups}
+        onDrop={() => {}}
+        hasSubtasks={(c) => parents.has(c.itemId)}
+        renderCard={(c) => <div className="card">{c.title}</div>}
+        renderGroup={(g, body, { dropRef }) => (
+          <section key={g.key} ref={dropRef as never}>
+            {body}
+          </section>
+        )}
+      />,
+    );
+
+  it("shows the folded chevron a card with subtasks shows, and none on a plain card's", () => {
+    drawWith(groupsOf({ z: [card("p"), card("a"), card("b")] }), new Set(["p"]));
+    press("p");
+    moveTo(20, 30);
+    let b = at("b", 0.9);
+    moveTo(b.x, b.y);
+    const ghost = document.querySelector("[data-drag-ghost]")!;
+    expect(ghost.querySelector(".card-subs-toggle")).not.toBeNull();
+    expect(ghost.querySelector(".card-subs-toggle")!.tagName).not.toBe("BUTTON");
+    release(b.x, b.y);
+    press("a");
+    moveTo(20, 30);
+    b = at("b", 0.9);
+    moveTo(b.x, b.y);
+    expect(document.querySelector("[data-drag-ghost] .card-subs-toggle")).toBeNull();
+    release(b.x, b.y);
+  });
+});
+
 // The Me board's own writes for a drop — what reaches the server.
 describe("a drop on the Me board", () => {
   const today = todayIso();

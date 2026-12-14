@@ -558,19 +558,7 @@ export function Card({
           aria-label={expanded ? "Collapse subtasks" : "Expand subtasks"}
           title={`${subCount} subtask(s) — Space toggles`}
         >
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            {expanded ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-          </svg>
+          <SubsChevron expanded={!!expanded} />
         </button>
       )}
       <span className="card-title" title={card.title}>
@@ -1152,5 +1140,26 @@ export function PresenceMarks({
         />
       ))}
     </span>
+  );
+}
+
+/** SubsChevron is the fold chevron before a parent card's title: ">" folded,
+ *  "v" unfolded. The card's toggle draws it, and so does the landing card
+ *  of a parent being dragged (S22). */
+export function SubsChevron({ expanded }: { expanded: boolean }) {
+  return (
+    <svg
+      width="10"
+      height="10"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {expanded ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
+    </svg>
   );
 }

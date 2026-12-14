@@ -2233,6 +2233,7 @@ export function MeBoard({
               // and does not move; the rest of the board is live work (the
               // provider draws the same line — see frozenProvider).
               isRecord={(c) => !!c.asOf}
+              hasSubtasks={(c) => !groupByParent && (childrenOf.get(c.itemId) ?? []).length > 0}
               onDrop={groupByParent ? handleGroupedDrop : handleDrop}
               onGroupDrop={groupByParent ? handleGroupedJoin : handleGroup}
               onDragActiveCard={groupByParent ? handlePlanDragActive : handleDragActive}

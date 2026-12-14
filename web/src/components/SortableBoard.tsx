@@ -131,6 +131,9 @@ interface SortableBoardProps<Meta> {
   canMoveTo?: (card: CardModel, from: Meta, to: Meta) => boolean;
   /** Optional class wrapping the laid-out groups (e.g. a horizontal scroller). */
   scrollClassName?: string;
+  /** Whether a card has subtasks: its landing card wears the fold chevron
+   *  the card itself shows. */
+  hasSubtasks?: (card: CardModel) => boolean;
   /** Whether a card is a RECORD — what it was on a day its team has since
    *  moved past. It cannot be dragged: a card that slid across a day that is
    *  over would be a change to today's board made from a picture. The rest
@@ -258,6 +261,7 @@ export function SortableBoard<Meta>({
   canMoveTo,
   scrollClassName,
   isRecord,
+  hasSubtasks,
   parentOf: parentOfProp,
 }: SortableBoardProps<Meta>) {
   const parentOf = parentOfProp ?? subtaskParent;
@@ -635,7 +639,7 @@ export function SortableBoard<Meta>({
     const landing = (before: string | null) =>
       here && here.before === before ? (
         <div data-drag-ghost="" className={`drag-landing${here.nested ? " drag-landing-nested" : ""}`}>
-          <Landing card={lift!.card} />
+          <Landing card={lift!.card} subtasks={hasSubtasks?.(lift!.card) ?? false} />
         </div>
       ) : null;
     const body = (
