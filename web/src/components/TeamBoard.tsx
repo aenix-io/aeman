@@ -31,7 +31,7 @@ import { useKeptCreated } from "../keptcreated";
 import { SprintChoiceDialog } from "./SprintChoiceDialog";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
 import { globalOrderFromGroups, afterIdFor } from "./dndOrder";
-import { isSubtask, subtaskParent, subtaskShows } from "../subtasks";
+import { isSubtask, lastSubtaskOf, subtaskParent, subtaskShows } from "../subtasks";
 import { expandRows, groupedRows, isPlanRow, parentGroupOf, planDrop, planRowUid, reassignable, blockAnchor, type PlanRow } from "../grouping";
 import { counterpartOf } from "../counterpart";
 import { ParentGroupHead, type GroupAssign } from "./ParentGroupHead";
@@ -853,10 +853,22 @@ export function TeamBoard({
     const prev: Partial<CardModel> = { parent: card.parent };
     patchCard(card.itemId, { parent: parentId });
     setExpandedSubs((cur) => new Set(cur).add(parentId));
+    // Dropped on the parent itself, the card goes in as its LAST subtask
+    // (S22): subtasks are drawn in the board's order, and a re-parent alone
+    // leaves the card's place wherever it stood.
+    const last = lastSubtaskOf(board.cards, parentId, card.itemId);
+    if (last) {
+      const ids = board.cards.map((c) => c.itemId).filter((id) => id !== card.itemId);
+      ids.splice(ids.indexOf(last) + 1, 0, card.itemId);
+      reorderCards(ids);
+    }
     void provider
       .patchCard(card.itemId, { parent: parentId })
-      .then((c) => {
+      .then(async (c) => {
         addCard(c);
+        if (last) {
+          await provider.moveCard(card.itemId, last);
+        }
         reload();
       })
       .catch((err: unknown) => {

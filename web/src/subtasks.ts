@@ -81,3 +81,21 @@ export function subtaskShows(c: SubtaskLike, ctx: DayContext): boolean {
   }
   return true;
 }
+
+/** lastSubtaskOf is the last of a parent's subtasks in the board's order
+ *  (the order they are drawn in), other than `except` — the card a drop on
+ *  a folded parent is moved right after, so it lands as the last subtask
+ *  (S22). Null when the parent has no other: the card is its first. */
+export function lastSubtaskOf(
+  cards: readonly Pick<Card, "itemId" | "parent">[],
+  parent: string,
+  except: string,
+): string | null {
+  let last: string | null = null;
+  for (const c of cards) {
+    if (c.parent === parent && c.itemId !== except) {
+      last = c.itemId;
+    }
+  }
+  return last;
+}

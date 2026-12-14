@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { subtaskShows } from "./subtasks";
+import { lastSubtaskOf, subtaskShows } from "./subtasks";
 
 const base = { team: "portal", parent: "p1" };
 
@@ -39,5 +39,31 @@ describe("subtaskShows", () => {
 
   it("shows one with no sprint of its own", () => {
     expect(subtaskShows({ ...base }, { today: "2026-08-26", day: "2026-08-26" })).toBe(true);
+  });
+});
+
+// A card dropped on a FOLDED parent goes in as its last subtask (S22): the
+// parent's subtasks are not drawn, so there is no place among them to aim
+// at, and the end is what "into it" says. Subtasks are drawn in the board's
+// order, so the card is moved right after the last one it will have.
+describe("lastSubtaskOf", () => {
+  const cards = [
+    { itemId: "a1", parent: "A" },
+    { itemId: "x", parent: undefined },
+    { itemId: "a2", parent: "A" },
+    { itemId: "b1", parent: "B" },
+  ];
+
+  it("is the parent's last subtask in the board's order", () => {
+    expect(lastSubtaskOf(cards, "A", "x")).toBe("a2");
+  });
+
+  it("is not the card being moved itself", () => {
+    expect(lastSubtaskOf(cards, "A", "a2")).toBe("a1");
+  });
+
+  it("is nothing for a parent with no other subtask: the card is its first", () => {
+    expect(lastSubtaskOf(cards, "C", "x")).toBeNull();
+    expect(lastSubtaskOf(cards, "B", "b1")).toBeNull();
   });
 });
