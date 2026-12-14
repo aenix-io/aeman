@@ -5180,6 +5180,14 @@ button.card-age {
   margin-top: 0;
 }
 
+/* The landing card stands inside the slot of the row it comes before (and
+   at the top of a run), out of reach of the list's own gap: it keeps that
+   gap below it itself. */
+.backlog-slot > .backlog-card-landing,
+.backlog-run > .backlog-card-landing {
+  margin-bottom: 6px;
+}
+
 /* The drawer's progress bar (#289): the full width of its row, taller, with
    a bigger handle always shown and a focus ring for the keyboard. */
 .card-bar.card-bar-large {
