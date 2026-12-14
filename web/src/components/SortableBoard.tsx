@@ -453,7 +453,9 @@ export function SortableBoard<Meta>({
         f.drop = null;
         f.frame = null;
         f.remeasure = null;
-        f.scrollers = scrollersOf(root.current);
+        // The scrollers around the groups — the Team grid draws its own
+        // scroller inside the board, so they are looked up from a group.
+        f.scrollers = scrollersOf(groupEls.current.values().next().value ?? root.current);
         f.onScroll = () => {
           if (f.remeasure === null) {
             f.remeasure = requestAnimationFrame(() => {

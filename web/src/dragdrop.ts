@@ -22,8 +22,9 @@ import { AIM_SLACK, zoneOf } from "./strategy";
  *  a press that stays put is a click. */
 export const DRAG_SLOP = 4;
 
-/** How far right of the rows the mark of a subtask place is drawn. */
-export const SUBTASK_INDENT = 22;
+/** How far right of the rows the mark of a subtask place is drawn: the
+ *  subtask rows' own indent (.subtask-indent, .group-member). */
+export const SUBTASK_INDENT = 24;
 
 export interface Box {
   top: number;
