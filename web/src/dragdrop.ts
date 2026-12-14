@@ -1,0 +1,370 @@
+// The Me and Team boards' drag (S22), and the press-to-drag gesture every
+// hand-rolled board drag shares (the Backlog's too).
+//
+// While a card is dragged NOTHING IN THE LIST MOVES. The rows are measured
+// when the drag begins — and again after a scroll or a redraw — and the
+// target is read off those boxes (aimAt), never off a layout the drag itself
+// drew. Where the card would land is a mark drawn over the rows (markOf): a
+// line in a gap, indented when the card would land as a subtask, or the
+// row it would go into, outlined. The previous drag reshuffled the list on
+// every row the pointer crossed, and the card under the pointer kept
+// sliding away from it — slow on a long board, and the shadow drifted.
+//
+// What a place means is the row it is next to (resolveDrop): before or
+// after a top-level row is top-level, before or after a subtask is a
+// sibling under the same parent, the middle of a row is INTO it (it becomes
+// that card's subtask) — so a subtask leaves its parent by being put next
+// to a top-level card, and moves to another parent by being dropped on it.
+
+import { AIM_SLACK, zoneOf } from "./strategy";
+
+/** How far the pointer must travel before a press on a card becomes a drag;
+ *  a press that stays put is a click. */
+export const DRAG_SLOP = 4;
+
+/** How far right of the rows the mark of a subtask place is drawn. */
+export const SUBTASK_INDENT = 22;
+
+export interface Box {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/** A row of a group as it was measured, in the viewport. */
+export interface RowBox extends Box {
+  id: string;
+}
+
+/** A group (a zone band, a Team cell) as measured, its rows top to bottom. */
+export interface GroupBox extends Box {
+  key: string;
+  rows: RowBox[];
+}
+
+/** Where on the board the pointer stands: a row and the part of it —
+ *  before, into, after — or the end of a group (below its last row, or an
+ *  empty group). */
+export interface Aim {
+  group: string;
+  row: string | null;
+  zone: "before" | "into" | "after" | "end";
+}
+
+const inside = (b: Box, x: number, y: number) => x >= b.left && x < b.right && y >= b.top && y < b.bottom;
+
+/** halfOf splits a row that takes nothing into it in two: before its middle
+ *  and after it, the line pushed AIM_SLACK away from the half it held. */
+function halfOf(fraction: number, held?: Aim["zone"]): "before" | "after" {
+  const line = 0.5 + (held === "before" ? AIM_SLACK : held === "after" ? -AIM_SLACK : 0);
+  return fraction < line ? "before" : "after";
+}
+
+/** aimAt reads the pointer against the measured groups. The group is the
+ *  one the pointer is in (none: no aim). Within it, the row the aim stood
+ *  on (prev) is held until the pointer is AIM_SLACK of a row past its edge,
+ *  and the part of the row it stood on until it is AIM_SLACK past that
+ *  part's line — a slow aim that wobbles a pixel or two keeps what it had.
+ *  A row takes a middle part (into) only when canInto says so; any other
+ *  row is cut in two halves. A gap between rows is before the lower one,
+ *  and below the last row is the group's end. */
+export function aimAt(
+  groups: readonly GroupBox[],
+  x: number,
+  y: number,
+  prev: Aim | null,
+  canInto: (row: string) => boolean,
+): Aim | null {
+  const g = groups.find((b) => inside(b, x, y));
+  if (!g) {
+    return null;
+  }
+  const rows = g.rows;
+  let row = prev && prev.group === g.key && prev.row !== null ? rows.find((r) => r.id === prev.row) : undefined;
+  if (row) {
+    const slack = AIM_SLACK * (row.bottom - row.top);
+    if (y < row.top - slack || y >= row.bottom + slack) {
+      row = undefined;
+    }
+  }
+  row ??= rows.find((r) => y >= r.top && y < r.bottom);
+  if (!row) {
+    const below = rows.find((r) => r.top > y);
+    if (!below) {
+      return { group: g.key, row: null, zone: "end" };
+    }
+    return { group: g.key, row: below.id, zone: "before" };
+  }
+  const held = prev && prev.group === g.key && prev.row === row.id ? prev.zone : undefined;
+  const fraction = (y - row.top) / Math.max(row.bottom - row.top, 1);
+  const zone = canInto(row.id)
+    ? zoneOf(fraction, held === "end" ? undefined : held)
+    : halfOf(fraction, held);
+  return { group: g.key, row: row.id, zone };
+}
+
+/** What the board is and what it allows, for the card in hand. */
+export interface DropContext {
+  /** Every group as drawn, the card in hand still in its place. */
+  groups: readonly { key: string; ids: readonly string[] }[];
+  /** The card in hand. */
+  active: string;
+  /** The row a row is drawn nested under (a subtask's parent). */
+  parentOf: (id: string) => string | undefined;
+  /** Whether the card in hand may land under this row as its subtask.
+   *  Never asked of its own parent: a subtask always stays among its
+   *  siblings. */
+  canNest: (parent: string) => boolean;
+  /** Whether the card in hand may cross into this group as a card of its
+   *  own. Nesting under a parent there is canNest's to answer. */
+  canEnter: (group: string) => boolean;
+}
+
+/** Drop is what letting go there does: go INTO a card (become its subtask),
+ *  or land at a slot — the index in the group's list without the card in
+ *  hand, under a parent or top-level (under null). row and edge say where
+ *  the slot's mark is drawn. */
+export type Drop =
+  | { kind: "into"; group: string; parent: string }
+  | {
+      kind: "slot";
+      group: string;
+      index: number;
+      under: string | null;
+      row: string | null;
+      edge: "top" | "bottom" | "end";
+    };
+
+/** resolveDrop turns an aim into what the drop would do, or null where a
+ *  drop does nothing or is not allowed — the card's own place, its own
+ *  subtasks, into itself or into its own parent, a parent it may not sit
+ *  under, a group it may not cross into. The mark is drawn from this same
+ *  answer and the drop commits it, so what is shown is what happens. */
+export function resolveDrop(aim: Aim | null, ctx: DropContext): Drop | null {
+  if (!aim) {
+    return null;
+  }
+  const { active, parentOf } = ctx;
+  const ids = ctx.groups.find((g) => g.key === aim.group)?.ids;
+  if (!ids) {
+    return null;
+  }
+  const origin = ctx.groups.find((g) => g.ids.includes(active));
+  const own = parentOf(active) ?? null;
+  if (aim.row !== null && aim.row !== active && parentOf(aim.row) === active) {
+    return null; // the card's own subtasks travel with it
+  }
+  if (aim.zone === "into") {
+    if (aim.row === null || aim.row === active || aim.row === own || !ctx.canNest(aim.row)) {
+      return null;
+    }
+    return { kind: "into", group: aim.group, parent: aim.row };
+  }
+  let at: number;
+  let under: string | null;
+  let edge: "top" | "bottom" | "end";
+  if (aim.zone === "end" || aim.row === null) {
+    at = ids.length;
+    under = null;
+    edge = "end";
+  } else {
+    const i = ids.indexOf(aim.row);
+    if (i < 0) {
+      return null;
+    }
+    if (aim.zone === "before") {
+      at = i;
+      under = parentOf(aim.row) ?? null;
+      edge = "top";
+    } else {
+      at = i + 1;
+      // Right after a parent whose subtasks are drawn below it is its first
+      // subtask's place: a card of its own cannot stand between the two.
+      const next = ids[i + 1];
+      under = next !== undefined && parentOf(next) === aim.row ? aim.row : (parentOf(aim.row) ?? null);
+      edge = "bottom";
+    }
+  }
+  if (under === active) {
+    return null;
+  }
+  const from = origin?.ids.indexOf(active) ?? -1;
+  const sameGroup = origin?.key === aim.group;
+  // The index in the list without the card in hand.
+  const index = sameGroup && from >= 0 && from < at ? at - 1 : at;
+  if (under !== null && under !== own && !ctx.canNest(under)) {
+    return null;
+  }
+  if (under === null && !sameGroup && !ctx.canEnter(aim.group)) {
+    return null;
+  }
+  if (sameGroup && index === from && under === own) {
+    return null; // where it already stands
+  }
+  return { kind: "slot", group: aim.group, index, under, row: aim.row, edge };
+}
+
+/** applySlot is the groups' order after a slot drop: the card taken out of
+ *  its group and put at the slot's index. */
+export function applySlot(
+  groups: readonly { key: string; ids: readonly string[] }[],
+  active: string,
+  slot: { group: string; index: number },
+): { key: string; ids: string[] }[] {
+  return groups.map((g) => {
+    const ids = g.ids.filter((id) => id !== active);
+    if (g.key === slot.group) {
+      ids.splice(Math.min(slot.index, ids.length), 0, active);
+    }
+    return { key: g.key, ids };
+  });
+}
+
+/** The mark a drop draws: a line across the rows, or a row outlined. */
+export type Mark =
+  | { kind: "line"; top: number; left: number; right: number }
+  | ({ kind: "box" } & Box);
+
+/** markOf places a drop's mark on the measured rows: a slot's line in the
+ *  middle of the gap it stands in (just past the row at either end of the
+ *  list, near the top of an empty group), indented when the card lands as
+ *  a subtask; the card a drop goes into, outlined. */
+export function markOf(drop: Drop | null, groups: readonly GroupBox[]): Mark | null {
+  if (!drop) {
+    return null;
+  }
+  const g = groups.find((b) => b.key === drop.group);
+  if (!g) {
+    return null;
+  }
+  if (drop.kind === "into") {
+    const r = g.rows.find((b) => b.id === drop.parent);
+    return r ? { kind: "box", top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null;
+  }
+  const indent = drop.under !== null ? SUBTASK_INDENT : 0;
+  if (drop.edge === "end" || drop.row === null) {
+    const last = g.rows[g.rows.length - 1];
+    if (!last) {
+      return { kind: "line", top: g.top + 4, left: g.left + indent, right: g.right };
+    }
+    return { kind: "line", top: last.bottom + 2, left: last.left + indent, right: last.right };
+  }
+  const i = g.rows.findIndex((b) => b.id === drop.row);
+  const r = g.rows[i];
+  if (!r) {
+    return null;
+  }
+  let top: number;
+  if (drop.edge === "top") {
+    const above = g.rows[i - 1];
+    top = above ? (above.bottom + r.top) / 2 : r.top - 2;
+  } else {
+    const below = g.rows[i + 1];
+    top = below ? (r.bottom + below.top) / 2 : r.bottom + 2;
+  }
+  return { kind: "line", top, left: r.left + indent, right: r.right };
+}
+
+// ---- the press ----
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** What a press on a draggable does, from the first move past the slop. */
+export interface PressHandlers {
+  /** The pointer travelled DRAG_SLOP: the drag begins here. */
+  start: (at: Point) => void;
+  move: (at: Point) => void;
+  /** Let go after a drag. */
+  drop: (at: Point) => void;
+  /** Escape, or the browser took the pointer away: nothing is dropped. */
+  cancel: () => void;
+  /** Let go without a drag. */
+  click?: () => void;
+}
+
+type PointerLike = Event & { clientX: number; clientY: number };
+
+/** trackPointer follows one press from its pointerdown (down) on the given
+ *  target (the window): a click while the pointer stays within DRAG_SLOP,
+ *  else a drag — start, moves, then drop on release or cancel on Escape or
+ *  pointercancel. While pressed the browser's own drag of an image or link
+ *  is refused, a drag selects no text, and the click a browser sends after
+ *  a drag is let go is swallowed. Returns a function that ends the press
+ *  silently. */
+export function trackPointer(
+  down: { clientX: number; clientY: number },
+  h: PressHandlers,
+  target: EventTarget = window,
+): () => void {
+  const x0 = down.clientX;
+  const y0 = down.clientY;
+  let moved = false;
+  const at = (e: Event): Point => ({ x: (e as PointerLike).clientX, y: (e as PointerLike).clientY });
+  const onMove = (e: Event) => {
+    const p = at(e);
+    if (!moved) {
+      if (Math.abs(p.x - x0) < DRAG_SLOP && Math.abs(p.y - y0) < DRAG_SLOP) {
+        return;
+      }
+      moved = true;
+      h.start(p);
+      return;
+    }
+    h.move(p);
+  };
+  const refuse = (e: Event) => e.preventDefault();
+  const noSelect = (e: Event) => {
+    if (moved) {
+      e.preventDefault();
+    }
+  };
+  const end = () => {
+    target.removeEventListener("pointermove", onMove);
+    target.removeEventListener("pointerup", onUp);
+    target.removeEventListener("pointercancel", onCancel);
+    target.removeEventListener("keydown", onKey);
+    target.removeEventListener("dragstart", refuse);
+    target.removeEventListener("selectstart", noSelect);
+  };
+  const swallowClick = () => {
+    const swallow = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      target.removeEventListener("click", swallow, true);
+    };
+    target.addEventListener("click", swallow, true);
+    setTimeout(() => target.removeEventListener("click", swallow, true), 0);
+  };
+  const onUp = (e: Event) => {
+    end();
+    if (!moved) {
+      h.click?.();
+      return;
+    }
+    swallowClick();
+    h.drop(at(e));
+  };
+  const onCancel = () => {
+    end();
+    if (moved) {
+      h.cancel();
+    }
+  };
+  const onKey = (e: Event) => {
+    if ((e as KeyboardEvent).key === "Escape" && moved) {
+      e.preventDefault();
+      onCancel();
+    }
+  };
+  target.addEventListener("pointermove", onMove);
+  target.addEventListener("pointerup", onUp);
+  target.addEventListener("pointercancel", onCancel);
+  target.addEventListener("keydown", onKey);
+  target.addEventListener("dragstart", refuse);
+  target.addEventListener("selectstart", noSelect);
+  return end;
+}

@@ -1,0 +1,319 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  aimAt,
+  applySlot,
+  markOf,
+  resolveDrop,
+  trackPointer,
+  DRAG_SLOP,
+  SUBTASK_INDENT,
+  type Aim,
+  type DropContext,
+  type GroupBox,
+} from "./dragdrop";
+
+// The Me and Team boards' drag (S22). Nothing in the list moves while a card
+// is dragged: the rows are measured once (again on a scroll or a redraw),
+// the target is read off those boxes, and where the card would land is a
+// mark drawn over them. These cases are the contract of that reading.
+
+const ROW = 40;
+const GAP = 4;
+
+/** A group of rows stacked from `top`, ROW tall and GAP apart, at `left`. */
+const group = (key: string, ids: string[], top = 0, left = 0, width = 200): GroupBox => {
+  const rows = ids.map((id, i) => {
+    const t = top + 4 + i * (ROW + GAP);
+    return { id, top: t, bottom: t + ROW, left, right: left + width };
+  });
+  const bottom = rows.length ? rows[rows.length - 1].bottom + 40 : top + 60;
+  return { key, top, bottom, left, right: left + width, rows };
+};
+
+const rowAt = (g: GroupBox, id: string) => g.rows.find((r) => r.id === id)!;
+/** The y at `fraction` of a row's height. */
+const yIn = (g: GroupBox, id: string, fraction: number) => {
+  const r = rowAt(g, id);
+  return r.top + (r.bottom - r.top) * fraction;
+};
+const always = () => true;
+const never = () => false;
+
+describe("aiming a drag on the Me and Team boards", () => {
+  const g = group("z", ["a", "b", "c"]);
+
+  it("reads a row's top part as before it, its bottom part as after it and its middle as into it", () => {
+    expect(aimAt([g], 10, yIn(g, "b", 0.1), null, always)).toEqual({ group: "z", row: "b", zone: "before" });
+    expect(aimAt([g], 10, yIn(g, "b", 0.5), null, always)).toEqual({ group: "z", row: "b", zone: "into" });
+    expect(aimAt([g], 10, yIn(g, "b", 0.9), null, always)).toEqual({ group: "z", row: "b", zone: "after" });
+  });
+
+  it("splits a row that takes nothing under it in two halves, with no middle", () => {
+    expect(aimAt([g], 10, yIn(g, "b", 0.45), null, never)?.zone).toBe("before");
+    expect(aimAt([g], 10, yIn(g, "b", 0.55), null, never)?.zone).toBe("after");
+  });
+
+  it("holds the part it stood on until the pointer is well past the line — a wobble keeps it", () => {
+    const into: Aim = { group: "z", row: "b", zone: "into" };
+    // 0.78 is past the after line (0.72) fresh, but not for an aim held into.
+    expect(aimAt([g], 10, yIn(g, "b", 0.78), null, always)?.zone).toBe("after");
+    expect(aimAt([g], 10, yIn(g, "b", 0.78), into, always)?.zone).toBe("into");
+    const before: Aim = { group: "z", row: "b", zone: "before" };
+    expect(aimAt([g], 10, yIn(g, "b", 0.55), null, never)?.zone).toBe("after");
+    expect(aimAt([g], 10, yIn(g, "b", 0.55), before, never)?.zone).toBe("before");
+  });
+
+  it("keeps the row it stood on a little past that row's edge", () => {
+    const after: Aim = { group: "z", row: "a", zone: "after" };
+    // Fresh, the gap below a row reads as the next row; held, it is still
+    // the end of the row the aim stood on.
+    const y = rowAt(g, "a").bottom + 3;
+    expect(aimAt([g], 10, y, null, always)).toEqual({ group: "z", row: "b", zone: "before" });
+    expect(aimAt([g], 10, y, after, always)).toEqual(after);
+  });
+
+  it("reads the gap between two rows as before the lower one", () => {
+    const y = rowAt(g, "a").bottom + GAP / 2;
+    expect(aimAt([g], 10, y, null, always)).toEqual({ group: "z", row: "b", zone: "before" });
+  });
+
+  it("reads the space below the last row, and an empty group, as the end of the group", () => {
+    expect(aimAt([g], 10, rowAt(g, "c").bottom + 20, null, always)).toEqual({ group: "z", row: null, zone: "end" });
+    const empty = group("e", [], 500);
+    expect(aimAt([empty], 10, 530, null, always)).toEqual({ group: "e", row: null, zone: "end" });
+  });
+
+  it("reads the group under the pointer — a Team column beside another — and nothing off every group", () => {
+    const alice = group("alice", ["a"], 0, 0);
+    const bob = group("bob", ["b"], 0, 220);
+    expect(aimAt([alice, bob], 230, yIn(bob, "b", 0.1), null, always)).toEqual({ group: "bob", row: "b", zone: "before" });
+    expect(aimAt([alice, bob], 210, 10, null, always)).toBeNull();
+    expect(aimAt([alice, bob], 10, 5000, null, always)).toBeNull();
+  });
+});
+
+describe("what a drop on the Me and Team boards does", () => {
+  // Group z: A with its subtasks a1 a2 unfolded, then B, then C.
+  const parents: Record<string, string> = { a1: "A", a2: "A" };
+  const ctx = (active: string, over: Partial<DropContext> = {}): DropContext => ({
+    groups: [
+      { key: "z", ids: ["A", "a1", "a2", "B", "C"] },
+      { key: "y", ids: ["D"] },
+    ],
+    active,
+    parentOf: (id) => parents[id],
+    canNest: always,
+    canEnter: always,
+    ...over,
+  });
+  const aim = (row: string | null, zone: Aim["zone"], g = "z"): Aim => ({ group: g, row, zone });
+
+  it("puts a card before or after a top-level row at that place, top-level", () => {
+    expect(resolveDrop(aim("C", "before"), ctx("B"))).toBeNull(); // its own place
+    expect(resolveDrop(aim("C", "after"), ctx("B"))).toMatchObject({ kind: "slot", group: "z", index: 4, under: null });
+    expect(resolveDrop(aim("A", "before"), ctx("C"))).toMatchObject({ kind: "slot", group: "z", index: 0, under: null });
+  });
+
+  it("is no drop at all where the card already stands", () => {
+    expect(resolveDrop(aim("B", "before"), ctx("B"))).toBeNull();
+    expect(resolveDrop(aim("B", "after"), ctx("B"))).toBeNull();
+    expect(resolveDrop(aim("a2", "after"), ctx("a2"))).toBeNull();
+  });
+
+  it("makes a card dropped before or after a subtask a sibling under the same parent", () => {
+    expect(resolveDrop(aim("a2", "before"), ctx("C"))).toMatchObject({ kind: "slot", index: 2, under: "A" });
+    expect(resolveDrop(aim("a2", "after"), ctx("C"))).toMatchObject({ kind: "slot", index: 3, under: "A" });
+    // A subtask reordered among its siblings stays one.
+    expect(resolveDrop(aim("a1", "before"), ctx("a2"))).toMatchObject({ kind: "slot", index: 1, under: "A" });
+  });
+
+  it("takes a subtask out of its parent when it is dropped before or after a top-level row — no gesture to the left", () => {
+    expect(resolveDrop(aim("C", "after"), ctx("a1"))).toMatchObject({ kind: "slot", index: 4, under: null });
+    expect(resolveDrop(aim("A", "before"), ctx("a2"))).toMatchObject({ kind: "slot", index: 0, under: null });
+    // Right below its block, before the next top-level card.
+    expect(resolveDrop(aim("B", "before"), ctx("a1"))).toMatchObject({ kind: "slot", index: 2, under: null });
+  });
+
+  it("reads the place right after an unfolded parent as its first subtask", () => {
+    expect(resolveDrop(aim("A", "after"), ctx("C"))).toMatchObject({ kind: "slot", index: 1, under: "A" });
+    // The first subtask aimed just below its own parent stays where it is.
+    expect(resolveDrop(aim("A", "after"), ctx("a1"))).toBeNull();
+  });
+
+  it("re-parents a subtask dropped into another card, in one gesture", () => {
+    expect(resolveDrop(aim("B", "into"), ctx("a1"))).toEqual({ kind: "into", group: "z", parent: "B" });
+    expect(resolveDrop(aim("D", "into", "y"), ctx("a2"))).toEqual({ kind: "into", group: "y", parent: "D" });
+  });
+
+  it("is no drop into the card's own parent, nor into itself", () => {
+    expect(resolveDrop(aim("A", "into"), ctx("a1"))).toBeNull();
+    expect(resolveDrop(aim("B", "into"), ctx("B"))).toBeNull();
+  });
+
+  it("offers no subtask place to a card that may not sit under that parent", () => {
+    // A card with subtasks of its own, say: one level deep only.
+    const refuse = ctx("C", { canNest: (p) => p !== "A" });
+    expect(resolveDrop(aim("a1", "after"), refuse)).toBeNull();
+    expect(resolveDrop(aim("A", "after"), refuse)).toBeNull();
+    // Its own parent is no question of may: a subtask always stays among its siblings.
+    expect(resolveDrop(aim("a1", "before"), ctx("a2", { canNest: never }))).toMatchObject({ under: "A" });
+  });
+
+  it("asks the board before a card crosses into another group, but not before it nests under a parent there", () => {
+    const zoneBound = ctx("B", { canEnter: (g) => g === "z" });
+    expect(resolveDrop(aim("D", "before", "y"), zoneBound)).toBeNull();
+    expect(resolveDrop(aim(null, "end", "y"), zoneBound)).toBeNull();
+    expect(resolveDrop(aim("C", "after"), zoneBound)).toMatchObject({ kind: "slot", group: "z" });
+    // Nesting is the board's canNest (its grouping rule), asked on its own.
+    const parentsInY: Record<string, string> = { ...parents, d1: "D" };
+    const crossing: DropContext = {
+      ...zoneBound,
+      groups: [
+        { key: "z", ids: ["A", "a1", "a2", "B", "C"] },
+        { key: "y", ids: ["D", "d1"] },
+      ],
+      parentOf: (id) => parentsInY[id],
+    };
+    expect(resolveDrop(aim("d1", "before", "y"), crossing)).toMatchObject({ kind: "slot", group: "y", under: "D" });
+  });
+
+  it("is no target on the card's own subtasks", () => {
+    expect(resolveDrop(aim("a1", "before"), ctx("A"))).toBeNull();
+    expect(resolveDrop(aim("a2", "into"), ctx("A"))).toBeNull();
+  });
+
+  it("drops at the end of a group as a top-level card, even below a parent's last subtask", () => {
+    const tail: DropContext = { ...ctx("B"), groups: [{ key: "z", ids: ["B", "A", "a1"] }] };
+    expect(resolveDrop(aim(null, "end"), tail)).toMatchObject({ kind: "slot", index: 2, under: null });
+    expect(resolveDrop(aim(null, "end", "y"), ctx("B"))).toMatchObject({ kind: "slot", group: "y", index: 1, under: null });
+  });
+
+  it("is nothing without an aim", () => {
+    expect(resolveDrop(null, ctx("B"))).toBeNull();
+  });
+});
+
+describe("the order a slot drop leaves", () => {
+  const groups = [
+    { key: "z", ids: ["A", "B", "C"] },
+    { key: "y", ids: ["D"] },
+  ];
+
+  it("moves the card within its group to the slot's place", () => {
+    expect(applySlot(groups, "A", { group: "z", index: 2 })).toEqual([
+      { key: "z", ids: ["B", "C", "A"] },
+      { key: "y", ids: ["D"] },
+    ]);
+  });
+
+  it("takes the card out of its group and into another", () => {
+    expect(applySlot(groups, "B", { group: "y", index: 0 })).toEqual([
+      { key: "z", ids: ["A", "C"] },
+      { key: "y", ids: ["B", "D"] },
+    ]);
+  });
+});
+
+describe("the mark a drop draws over the rows", () => {
+  const g = group("z", ["A", "a1", "B"], 0, 10, 200);
+
+  it("draws a line in the middle of the gap between two rows", () => {
+    const mark = markOf({ kind: "slot", group: "z", index: 2, under: null, row: "B", edge: "top" }, [g]);
+    expect(mark).toEqual({ kind: "line", top: (rowAt(g, "a1").bottom + rowAt(g, "B").top) / 2, left: 10, right: 210 });
+  });
+
+  it("indents the line when the card would land as a subtask", () => {
+    const mark = markOf({ kind: "slot", group: "z", index: 2, under: "A", row: "a1", edge: "bottom" }, [g]);
+    expect(mark).toMatchObject({ kind: "line", left: 10 + SUBTASK_INDENT });
+  });
+
+  it("draws a line under the last row, or at the top of an empty group, for the end", () => {
+    expect(markOf({ kind: "slot", group: "z", index: 3, under: null, row: null, edge: "end" }, [g])).toMatchObject({
+      kind: "line",
+      top: rowAt(g, "B").bottom + 2,
+    });
+    const empty = group("e", [], 100, 10);
+    expect(markOf({ kind: "slot", group: "e", index: 0, under: null, row: null, edge: "end" }, [empty])).toMatchObject({
+      kind: "line",
+      top: 104,
+    });
+  });
+
+  it("outlines the card a drop goes into", () => {
+    const b = rowAt(g, "B");
+    expect(markOf({ kind: "into", group: "z", parent: "B" }, [g])).toEqual({
+      kind: "box",
+      top: b.top,
+      bottom: b.bottom,
+      left: b.left,
+      right: b.right,
+    });
+  });
+});
+
+describe("a press on a card: a click or a drag", () => {
+  const pointer = (type: string, x: number, y: number) => Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y });
+
+  const handlers = () => ({
+    start: vi.fn(),
+    move: vi.fn(),
+    drop: vi.fn(),
+    cancel: vi.fn(),
+    click: vi.fn(),
+  });
+
+  it("is a click while the pointer stays within the slop", () => {
+    const target = new EventTarget();
+    const h = handlers();
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", DRAG_SLOP - 1, 0));
+    target.dispatchEvent(pointer("pointerup", DRAG_SLOP - 1, 0));
+    expect(h.click).toHaveBeenCalledOnce();
+    expect(h.start).not.toHaveBeenCalled();
+    expect(h.drop).not.toHaveBeenCalled();
+  });
+
+  it("starts a drag past the slop, follows the pointer and drops where it is let go", () => {
+    const target = new EventTarget();
+    const h = handlers();
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 0, DRAG_SLOP + 1));
+    target.dispatchEvent(pointer("pointermove", 0, 30));
+    target.dispatchEvent(pointer("pointerup", 0, 40));
+    expect(h.start).toHaveBeenCalledWith({ x: 0, y: DRAG_SLOP + 1 });
+    expect(h.move).toHaveBeenLastCalledWith({ x: 0, y: 30 });
+    expect(h.drop).toHaveBeenCalledWith({ x: 0, y: 40 });
+    expect(h.click).not.toHaveBeenCalled();
+    // The press is over: nothing more reaches the handlers.
+    target.dispatchEvent(pointer("pointermove", 0, 90));
+    expect(h.move).toHaveBeenCalledTimes(1);
+  });
+
+  it("swallows the click the browser sends after a drag is let go", () => {
+    const target = new EventTarget();
+    trackPointer({ clientX: 0, clientY: 0 }, handlers(), target);
+    target.dispatchEvent(pointer("pointermove", 0, 20));
+    target.dispatchEvent(pointer("pointerup", 0, 20));
+    const click = new Event("click", { cancelable: true });
+    target.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it("is cancelled by Escape and by a cancelled pointer, dropping nothing", () => {
+    const target = new EventTarget();
+    const h = handlers();
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 0, 20));
+    target.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+    target.dispatchEvent(pointer("pointerup", 0, 20));
+    expect(h.cancel).toHaveBeenCalledOnce();
+    expect(h.drop).not.toHaveBeenCalled();
+
+    const h2 = handlers();
+    trackPointer({ clientX: 0, clientY: 0 }, h2, target);
+    target.dispatchEvent(pointer("pointermove", 0, 20));
+    target.dispatchEvent(pointer("pointercancel", 0, 20));
+    expect(h2.cancel).toHaveBeenCalledOnce();
+    expect(h2.drop).not.toHaveBeenCalled();
+  });
+});
