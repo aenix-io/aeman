@@ -324,12 +324,14 @@ export interface PressHandlers {
   click?: () => void;
 }
 
-type PointerLike = Event & { clientX: number; clientY: number };
+type PointerLike = Event & { clientX: number; clientY: number; buttons?: number };
 
 /** trackPointer follows one press from its pointerdown (down) on the given
  *  target (the window): a click while the pointer stays within DRAG_SLOP,
  *  else a drag — start, moves, then drop on release or cancel on Escape or
- *  pointercancel. While pressed the browser's own drag of an image or link
+ *  pointercancel — or on a move with no button held, a release off the
+ *  window. Escape is caught before anything else on the page hears it.
+ *  While pressed the browser's own drag of an image or link
  *  is refused, a drag selects no text, and the click a browser sends after
  *  a drag is let go is swallowed. Returns a function that ends the press
  *  silently. */
@@ -343,6 +345,12 @@ export function trackPointer(
   let moved = false;
   const at = (e: Event): Point => ({ x: (e as PointerLike).clientX, y: (e as PointerLike).clientY });
   const onMove = (e: Event) => {
+    // No button held: it was let go where the page could not see it (off
+    // the window) — the press is over.
+    if ((e as PointerLike).buttons === 0) {
+      onCancel();
+      return;
+    }
     const p = at(e);
     if (!moved) {
       if (Math.abs(p.x - x0) < DRAG_SLOP && Math.abs(p.y - y0) < DRAG_SLOP) {
@@ -364,7 +372,7 @@ export function trackPointer(
     target.removeEventListener("pointermove", onMove);
     target.removeEventListener("pointerup", onUp);
     target.removeEventListener("pointercancel", onCancel);
-    target.removeEventListener("keydown", onKey);
+    target.removeEventListener("keydown", onKey, true);
     target.removeEventListener("dragstart", refuse);
     target.removeEventListener("selectstart", noSelect);
   };
@@ -394,14 +402,17 @@ export function trackPointer(
   };
   const onKey = (e: Event) => {
     if ((e as KeyboardEvent).key === "Escape" && moved) {
+      // Caught first (capture) and kept: the Escape that cancels a drag is
+      // not also the board's "deselect".
       e.preventDefault();
+      e.stopPropagation();
       onCancel();
     }
   };
   target.addEventListener("pointermove", onMove);
   target.addEventListener("pointerup", onUp);
   target.addEventListener("pointercancel", onCancel);
-  target.addEventListener("keydown", onKey);
+  target.addEventListener("keydown", onKey, true);
   target.addEventListener("dragstart", refuse);
   target.addEventListener("selectstart", noSelect);
   return end;

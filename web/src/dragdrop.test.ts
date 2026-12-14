@@ -440,3 +440,41 @@ describe("a drag with the card in hand hidden", () => {
     expect(at("C", 0.9)).toMatchObject({ kind: "slot", index: 2 });
   });
 });
+
+describe("a press whose button was let go where the page could not see it", () => {
+  const pointer = (type: string, x: number, y: number, buttons?: number) =>
+    Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, buttons });
+
+  it("cancels a drag on the first move with no button held", () => {
+    const target = new EventTarget();
+    const h = { start: vi.fn(), move: vi.fn(), drop: vi.fn(), cancel: vi.fn(), click: vi.fn() };
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 0, 20, 1));
+    target.dispatchEvent(pointer("pointermove", 0, 40, 0));
+    target.dispatchEvent(pointer("pointerup", 0, 40, 0));
+    expect(h.cancel).toHaveBeenCalledOnce();
+    expect(h.move).not.toHaveBeenCalled();
+    expect(h.drop).not.toHaveBeenCalled();
+  });
+
+  it("ends a press that never became a drag, with no click", () => {
+    const target = new EventTarget();
+    const h = { start: vi.fn(), move: vi.fn(), drop: vi.fn(), cancel: vi.fn(), click: vi.fn() };
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 0, 40, 0));
+    target.dispatchEvent(pointer("pointerup", 0, 40, 0));
+    expect(h.start).not.toHaveBeenCalled();
+    expect(h.click).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Escape that cancels a drag from anything else listening", () => {
+    const target = new EventTarget();
+    const h = { start: vi.fn(), move: vi.fn(), drop: vi.fn(), cancel: vi.fn() };
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 0, 20, 1));
+    const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" });
+    target.dispatchEvent(esc);
+    expect(h.cancel).toHaveBeenCalledOnce();
+    expect(esc.cancelBubble).toBe(true);
+  });
+});
