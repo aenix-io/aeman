@@ -44,6 +44,7 @@ import {
   watchQueries,
   type ViewMode,
 } from "./viewquery";
+import { inOrderProvider } from "./providers/inorder";
 import { frozenProvider } from "./providers/frozen";
 import { todayIso, setBoardTimezone } from "./date";
 import { doneAtAfter } from "./stages";
@@ -637,10 +638,14 @@ export function App() {
   // The cards this tab deleted, so a frame sent mid-delete cannot draw one
   // again (tombstones.ts).
   const tombstones = useRef(new Tombstones());
+  // The board's writes go to the server one at a time, in the order they
+  // were made, and a reload waits for them (providers/inorder.ts): cards
+  // dragged quickly one after another sprang back otherwise.
+  const inOrder = useMemo(() => inOrderProvider(apiProvider), []);
   const provider = useMemo(
     () =>
       frozenProvider(
-        withTombstones(guardSignedOut(apiProvider, onSignedOut), tombstones.current),
+        withTombstones(guardSignedOut(inOrder.provider, onSignedOut), tombstones.current),
         (uid) => recordsRef.current.has(uid),
         // A write that names no card (a create, a carry-over) is refused
         // whenever the board being read IS a record — the same question the
@@ -1158,11 +1163,28 @@ export function App() {
     }
   }, [config, doLoad]);
 
+  // A reload answered while a write is still in flight would replace the
+  // board with a listing that does not hold that write yet, and the card the
+  // write moved would spring back: it waits until every write made so far
+  // has been answered, and the reloads asked for meanwhile are one.
+  const reloadWaiting = useRef(false);
   const reload = useCallback(() => {
-    if (boardLoaded) {
-      void doLoad();
+    if (!boardLoaded) {
+      return;
     }
-  }, [boardLoaded, doLoad]);
+    if (!inOrder.busy()) {
+      void doLoad();
+      return;
+    }
+    if (reloadWaiting.current) {
+      return;
+    }
+    reloadWaiting.current = true;
+    void inOrder.idle().then(() => {
+      reloadWaiting.current = false;
+      void doLoad();
+    });
+  }, [boardLoaded, doLoad, inOrder]);
 
   // patch is a plain partial, or an updater computing one from the card's
   // CURRENT state — rapid successive changes (notes typed Enter-Enter-Enter)
