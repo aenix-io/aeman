@@ -248,7 +248,8 @@ Decided 2026-11-03 with the owner (K10).
 - **Taking one** is the card's owner picker with a person — `own` on the
   review card, the one owner answer a review card takes while nobody has
   it: it gets the reviewer, today, the reviewed task's sprint and the
-  unplanned band, leaves the backlog, and stands on the reviewer's Me and
+  band its review belongs in — the task's own when it is planned (green)
+  or urgent (red), the unplanned band otherwise (R8) — leaves the backlog, and stands on the reviewer's Me and
   Team boards; the original shows `reviewedBy`. send-to-review on the
   original does the same.
 - **Back to backlog** — the × on a review somebody has, on the Team and Me

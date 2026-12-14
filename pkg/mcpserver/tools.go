@@ -707,7 +707,7 @@ type sendToReviewInput struct {
 	cardRef
 	Reviewer string `json:"reviewer" jsonschema:"GitHub login of the reviewer (required) — the person the user NAMED; never yourself (the person you act for) and never the task's assignee. When nobody was named, do not call this: use update_card stage=review"`
 	Day      string `json:"day,omitempty" jsonschema:"day as yyyy-mm-dd; defaults to today"`
-	Zone     string `json:"zone,omitempty" jsonschema:"the band the review card lands in for the reviewer: urgent, unplanned (the default), planned or niceToHave. Unplanned is right for nearly everything — for the reviewer it is work that turned up during their day; the original's band says where the WORK stands, not where the asking belongs"`
+	Zone     string `json:"zone,omitempty" jsonschema:"the band the review card lands in for the reviewer: urgent, unplanned, planned or niceToHave. Leave it empty: the review then lands in planned when the reviewed card is planned, in urgent when it is urgent, and in unplanned otherwise"`
 }
 
 func (h *server) sendToReview(ctx context.Context, _ *mcp.CallToolRequest, in sendToReviewInput) (*mcp.CallToolResult, apiserver.Card, error) {

@@ -1083,12 +1083,9 @@ func TestSendToReviewCreatesLinkedCardAndStagesOriginal(t *testing.T) {
 	if in.Title != "review: ship it" || in.Assignee != "carol" || in.ReviewOf != "orig" {
 		t.Fatalf("review create input = %+v", in)
 	}
-	// A review lands in the UNPLANNED zone whatever the original wore. For
-	// the reviewer it is work that turned up during their day — nobody
-	// planned it into their week — and the original's own band says where
-	// the WORK stood, not where the asking belongs. It used to inherit the
-	// original's zone, so a red card put a red review on somebody's board.
-	if in.Zone != board.ZoneYellow || in.Team != "alpha" || in.Start != day || in.SprintStart != "2026-06-20" {
+	// The review of an urgent (red) card is urgent too (R8, amended
+	// 2026-12-14; TestAReviewOfAPlannedTaskLandsInGreen has every band).
+	if in.Zone != board.ZoneRed || in.Team != "alpha" || in.Start != day || in.SprintStart != "2026-06-20" {
 		t.Fatalf("review create input = %+v", in)
 	}
 	if rev.ReviewOf != "orig" {
@@ -2969,6 +2966,49 @@ func (f *fakeBackend) DeleteCustomer(_ context.Context, _ board.Board, id string
 		f.b.Cards[i].Customers = ids
 	}
 	return nil
+}
+
+// R8 (amended 2026-12-14) — a review lands in green when the task it reviews
+// is planned (green), in red when it is urgent (red), and in the reviewer's
+// unplanned band otherwise. Both doors that place a review
+// on somebody: sending it to a named reviewer, and taking it out of the
+// backlog (Take, or own with a person).
+func TestAReviewOfAPlannedTaskLandsInGreen(t *testing.T) {
+	today := board.TodayIso()
+	for _, tc := range []struct {
+		task, want board.ZoneKey
+	}{
+		{board.ZoneGreen, board.ZoneGreen},
+		{board.ZoneRed, board.ZoneRed},
+		{board.ZoneYellow, board.ZoneYellow},
+		{board.ZoneGray, board.ZoneYellow},
+	} {
+		t.Run("sent to a reviewer from "+string(tc.task), func(t *testing.T) {
+			f := newFake([]board.Card{{ItemID: "orig", Title: "ship it", Team: "alpha", Zone: tc.task,
+				Assignees: []string{"bob"}, SprintStart: today}},
+				map[string]board.SprintState{"alpha": {Current: today}})
+			if _, err := f2svc(f).SendToReview(WithActor(ctx, "bob"), "acme", "orig", "carol", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.creates[0].Zone; got != tc.want {
+				t.Fatalf("review zone = %q, want %q", got, tc.want)
+			}
+		})
+		t.Run("taken out of the backlog from "+string(tc.task), func(t *testing.T) {
+			f := newFake([]board.Card{
+				{ItemID: "orig", Title: "ship it", Team: "alpha", Zone: tc.task, Stage: board.StageReview,
+					Progress: 50, Assignees: []string{"bob"}, SprintStart: today},
+				{ItemID: "rev", Title: "review: ship it", Team: "alpha", ReviewOf: "orig",
+					Zone: board.ZoneGray, Parked: true},
+			}, map[string]board.SprintState{"alpha": {Current: today}})
+			if err := f2svc(f).Take(WithActor(ctx, "carol"), "acme", "rev"); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.get("rev").Zone; got != tc.want {
+				t.Fatalf("review zone = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 // D23 — deleting the NEWEST copy of a recurrent card ends its series: the

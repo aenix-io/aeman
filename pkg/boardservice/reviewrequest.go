@@ -45,14 +45,17 @@ func (s *Service) requestReview(ctx context.Context, b board.Board, card board.C
 // takeReview hands a review nobody has taken to a reviewer and takes it into
 // work exactly as `own` with a person takes a task (K4, K10): on the
 // reviewer, today, in the reviewed task's sprint (the team's current one when
-// it has none, today when the team has none either), in the unplanned band —
-// a review is work that turned up in the reviewer's day — and out of the
-// backlog. It is the one owner answer a review card takes.
+// it has none, today when the team has none either), in the band the review
+// of that task belongs in (board.ReviewZone: the task's own when planned or
+// urgent, the unplanned band otherwise, R8) and out of the backlog. It is the one owner
+// answer a review card takes.
 func (s *Service) takeReview(ctx context.Context, b board.Board, review board.Card, reviewer string) error {
 	today := board.TodayIso()
 	sprint := ""
+	zone := board.ZoneYellow
 	if original, ok := findCard(b, review.ReviewOf); ok {
 		sprint = original.SprintStart
+		zone = board.ReviewZone(original.Zone)
 	}
 	if sprint == "" {
 		sprint = board.CurrentSprint(b, board.PlacedTeam(b, review))
@@ -72,8 +75,8 @@ func (s *Service) takeReview(ctx context.Context, b board.Board, review board.Ca
 	if err := s.backend.SetSprintStart(ctx, b, review, sprint); err != nil {
 		return err
 	}
-	if review.Zone != board.ZoneYellow {
-		if err := s.backend.SetZone(ctx, b, review, board.ZoneYellow); err != nil {
+	if review.Zone != zone {
+		if err := s.backend.SetZone(ctx, b, review, zone); err != nil {
 			return err
 		}
 	}
