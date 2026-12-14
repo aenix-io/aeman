@@ -750,7 +750,7 @@ export function MeBoard({
   // A drag dwelling over a card opens its subtask drop area; leaving closes it.
   // A card may take the dragged card as a subtask unless depth would exceed
   // one level (the target is already a subtask, or the dragged card has its
-  // own subtasks) — a drop onto a card's right part only offers valid targets.
+  // own subtasks) — a drop onto a card's middle band only offers valid targets.
   const canGroup = (active: CardModel, target: CardModel) =>
     !isSubtask(target) &&
     target.itemId !== subtaskParent(active) &&
@@ -1578,7 +1578,7 @@ export function MeBoard({
     })();
   };
 
-  // A card dropped on a head's right part joins that plan item.
+  // A card dropped on a head's middle band joins that plan item.
   const handleGroupedJoin = (card: CardModel, rowId: string) => {
     const pd = planDrop(card, rowId, plan.current.heads);
     if (!pd || isPlanRow(card.itemId)) {
@@ -1595,7 +1595,7 @@ export function MeBoard({
       });
   };
 
-  // A head's right part takes a task that may change its plan item, in the
+  // A head's middle band takes a task that may change its plan item, in the
   // same band: not a review card (its place is its task's), not a head.
   const canJoinPlan = (active: CardModel, target: CardModel) => {
     const h = plan.current.heads.get(target.itemId);
