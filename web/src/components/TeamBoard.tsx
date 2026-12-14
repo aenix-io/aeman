@@ -30,7 +30,7 @@ import { bornCustomers, customerPasses, placerOf, sprintTeamOf } from "../owners
 import { useKeptCreated } from "../keptcreated";
 import { SprintChoiceDialog } from "./SprintChoiceDialog";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
-import { globalOrderFromGroups, afterIdFor } from "./dndOrder";
+import { globalOrderFromGroups, afterIdFor, placeIn } from "./dndOrder";
 import { isSubtask, lastSubtaskOf, maySubtaskUnder, subtaskParent, subtaskShows } from "../subtasks";
 import { expandRows, groupedRows, isPlanRow, parentGroupOf, planDrop, planRowUid, reassignable, blockAnchor, type PlanRow } from "../grouping";
 import { counterpartOf } from "../counterpart";
@@ -524,7 +524,10 @@ export function TeamBoard({
       planFolded.current = id;
       togglePlan(id);
     } else if (id === null && planFolded.current) {
+      // Let go with no drop (Escape, its own place): it unfolds where it is.
+      const back = planFolded.current;
       planFolded.current = null;
+      setExpandedPlans((cur) => new Set(cur).add(back));
     }
   };
 
@@ -768,19 +771,22 @@ export function TeamBoard({
     // cell would otherwise anchor on another cell's tail — a card whose
     // global position may be past the visible neighbour below.
     const entryIds = g.find((x) => x.ids.includes(card.itemId))?.ids ?? [];
-    const at = entryIds.indexOf(card.itemId);
-    const afterId = afterIdFor(order, card.itemId);
+    const place = placeIn(entryIds, card.itemId, order);
     void (async () => {
       try {
-        if (Object.keys(patch).length > 0) {
-          await provider.patchCard(card.itemId, patch);
-        }
-        if (at > 0) {
-          await provider.moveCard(card.itemId, entryIds[at - 1]);
-        } else if (at === 0 && entryIds.length > 1) {
-          await provider.moveCardBefore(card.itemId, entryIds[1]);
+        if (Object.keys(patch).length === 1 && patch.parent !== undefined) {
+          // A new parent and the place under it: ONE request, one commit
+          // (S22) — never a parent written and its place lost.
+          await provider.moveTo(card.itemId, { ...place, parent: patch.parent });
         } else {
-          await provider.moveCard(card.itemId, afterId);
+          // With the cell's person or band as well, the PATCH keeps its
+          // order (the parent, then the people — S8), and the move follows.
+          if (Object.keys(patch).length > 0) {
+            await provider.patchCard(card.itemId, patch);
+          }
+          await ("before" in place
+            ? provider.moveCardBefore(card.itemId, place.before)
+            : provider.moveCard(card.itemId, place.after));
         }
         if (parentChanged) {
           reload();
@@ -847,12 +853,12 @@ export function TeamBoard({
     if (card.itemId === parentId || subtaskParent(card) === parentId) {
       return;
     }
-    const prev: Partial<CardModel> = { parent: card.parent };
     patchCard(card.itemId, { parent: parentId });
     setExpandedSubs((cur) => new Set(cur).add(parentId));
     // Dropped on the parent itself, the card goes in as its LAST subtask
     // (S22): subtasks are drawn in the board's order, and a re-parent alone
-    // leaves the card's place wherever it stood.
+    // leaves the card's place wherever it stood. The parent and the place
+    // are ONE request — one commit, and nothing half-done if it fails.
     const last = lastSubtaskOf(board.cards, parentId, card.itemId);
     if (last) {
       const ids = board.cards.map((c) => c.itemId).filter((id) => id !== card.itemId);
@@ -860,17 +866,11 @@ export function TeamBoard({
       reorderCards(ids);
     }
     void provider
-      .patchCard(card.itemId, { parent: parentId })
-      .then(async (c) => {
-        addCard(c);
-        if (last) {
-          await provider.moveCard(card.itemId, last);
-        }
-        reload();
-      })
+      .moveTo(card.itemId, last ? { after: last, parent: parentId } : { parent: parentId })
+      .then(() => reload())
       .catch((err: unknown) => {
-        patchCard(card.itemId, prev);
         onError(errMessage(err));
+        reload();
       });
   };
 
