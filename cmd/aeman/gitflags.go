@@ -232,6 +232,9 @@ func (g *gitFlags) config() (*server.GitConfig, error) {
 	if cfg.App, err = g.githubApp(cfg.Forge); err != nil {
 		return nil, err
 	}
+	if cfg.LinksApp, err = g.linksApp(cfg.Forge); err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }
 
@@ -416,29 +419,42 @@ func gitlabBaseOf(f forge.Forge) string {
 // cannot hold a multiline value) or from a file. The App replaces the
 // static token; a repository that names its own token keeps it.
 func (g *gitFlags) githubApp(f forge.Forge) (*forge.GitHubApp, error) {
-	id := strings.TrimSpace(g.env("AEMAN_GITHUB_APP_ID"))
+	return g.appFrom("AEMAN_GITHUB_APP", f)
+}
+
+// linksApp builds the OPTIONAL read-only links App (G99) when
+// AEMAN_LINKS_APP_ID is set, the key read the same ways.
+func (g *gitFlags) linksApp(f forge.Forge) (*forge.GitHubApp, error) {
+	return g.appFrom("AEMAN_LINKS_APP", f)
+}
+
+// appFrom builds a GitHub App credential from <prefix>_ID and its key,
+// <prefix>_KEY (PEM, or base64 of it) or <prefix>_KEY_FILE; nil when the id
+// is not set.
+func (g *gitFlags) appFrom(prefix string, f forge.Forge) (*forge.GitHubApp, error) {
+	id := strings.TrimSpace(g.env(prefix + "_ID"))
 	if id == "" {
 		return nil, nil //nolint:nilnil // no app configured is not an error
 	}
 	if f.Kind() != forge.GitHub {
-		return nil, fmt.Errorf("AEMAN_GITHUB_APP_ID is set, but the board lives on %s — the GitHub App credential works on GitHub only", f.Label())
+		return nil, fmt.Errorf("%s_ID is set, but the board lives on %s — the GitHub App credential works on GitHub only", prefix, f.Label())
 	}
-	raw := strings.TrimSpace(g.env("AEMAN_GITHUB_APP_KEY"))
+	raw := strings.TrimSpace(g.env(prefix + "_KEY"))
 	if raw != "" && !strings.Contains(raw, "BEGIN") {
 		decoded, err := base64.StdEncoding.DecodeString(raw)
 		if err != nil {
-			return nil, fmt.Errorf("AEMAN_GITHUB_APP_KEY is neither PEM nor base64 of it: %w", err)
+			return nil, fmt.Errorf("%s_KEY is neither PEM nor base64 of it: %w", prefix, err)
 		}
 		raw = string(decoded)
 	}
 	if raw == "" {
-		path := strings.TrimSpace(g.env("AEMAN_GITHUB_APP_KEY_FILE"))
+		path := strings.TrimSpace(g.env(prefix + "_KEY_FILE"))
 		if path == "" {
-			return nil, errors.New("AEMAN_GITHUB_APP_ID needs the app's private key: AEMAN_GITHUB_APP_KEY (PEM or its base64) or AEMAN_GITHUB_APP_KEY_FILE")
+			return nil, fmt.Errorf("%s_ID needs the app's private key: %s_KEY (PEM or its base64) or %s_KEY_FILE", prefix, prefix, prefix)
 		}
 		data, err := os.ReadFile(path) //nolint:gosec // the operator's own key path
 		if err != nil {
-			return nil, fmt.Errorf("AEMAN_GITHUB_APP_KEY_FILE: %w", err)
+			return nil, fmt.Errorf("%s_KEY_FILE: %w", prefix, err)
 		}
 		raw = string(data)
 	}

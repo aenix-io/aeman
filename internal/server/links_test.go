@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -152,5 +153,51 @@ func TestAVisitorsBackendResolvesLinks(t *testing.T) {
 	merged, err := resolver.ResolveIssueRef(context.Background(), board.Link{URL: "https://github.com/acme/app/pull/8", Kind: "pull", Owner: "acme", Repo: "app", Number: 8})
 	if err != nil || merged.State != "merged" {
 		t.Fatalf("merged pull through the visitor's backend = %+v, %v", merged, err)
+	}
+}
+
+// linksAppFake mints a token for the repositories of the organisations it is
+// installed on, and refuses the rest, as GitHub answers an App that is not
+// installed there.
+type linksAppFake struct{ installed map[string]bool }
+
+func (a linksAppFake) Token(_ context.Context, repoURL string) (string, error) {
+	for owner := range a.installed {
+		if strings.HasPrefix(repoURL, "https://github.com/"+owner+"/") {
+			return "links-token", nil
+		}
+	}
+	return "", errors.New("not installed")
+}
+
+// A reference to a PRIVATE repository of an organisation is read with the
+// read-only links App installed there (G99): the server's own credential —
+// an App installed on the board's repository alone — cannot read it. Where
+// the links App is not installed (an organisation whose repositories are
+// public anyway), the server's own credential reads the reference as
+// before. The links App is OPTIONAL: set up only when cards link to private
+// issues and pull requests the server's credential cannot read.
+func TestAReferenceIsReadWithTheLinksAppWhereItIsInstalled(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/repos/priv/app/issues/1" && r.Header.Get("Authorization") == "Bearer links-token":
+			_, _ = w.Write([]byte(`{"title":"Private fix","state":"closed","pull_request":{"merged_at":"2026-12-01T10:00:00Z"}}`))
+		case r.URL.Path == "/repos/open/lib/issues/2" && r.Header.Get("Authorization") == "Bearer srv-token":
+			_, _ = w.Write([]byte(`{"title":"Public fix","state":"open"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	fl := newForgeLinks(srv.URL, guardedClient(srv), "srv-token")
+	fl.app = linksAppFake{installed: map[string]bool{"priv": true}}
+	private, err := fl.ResolveIssueRef(context.Background(), board.Link{URL: "https://github.com/priv/app/pull/1", Kind: "pull", Owner: "priv", Repo: "app", Number: 1})
+	if err != nil || private.State != "merged" || private.Title != "Private fix" {
+		t.Fatalf("a private reference through the links App = %+v, %v", private, err)
+	}
+	public, err := fl.ResolveIssueRef(context.Background(), board.Link{URL: "https://github.com/open/lib/pull/2", Kind: "pull", Owner: "open", Repo: "lib", Number: 2})
+	if err != nil || public.State != "open" || public.Title != "Public fix" {
+		t.Fatalf("a reference where the links App is not installed = %+v, %v", public, err)
 	}
 }

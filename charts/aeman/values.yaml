@@ -13,7 +13,9 @@ imagePullSecrets: []
 
 # The Secret holding the AEMAN_* settings that must not live in values:
 # AEMAN_SESSION_KEY, AEMAN_GITHUB_CLIENT_SECRET, AEMAN_GITHUB_APP_KEY (base64 of
-# the PEM), AEMAN_GIT_TOKEN*, ... Every key becomes an environment variable.
+# the PEM), AEMAN_GIT_TOKEN*, and optionally AEMAN_LINKS_APP_ID +
+# AEMAN_LINKS_APP_KEY (a read-only GitHub App for the states of the private
+# issues and PRs cards link to), ... Every key becomes an environment variable.
 # Create it out of band, e.g.
 #   kubectl create secret generic aeman-env --from-env-file=aeman.env
 # See docs/deploy.md for the full list of variables.
