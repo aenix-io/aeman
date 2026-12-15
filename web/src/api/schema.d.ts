@@ -1067,6 +1067,7 @@ export interface components {
             repo?: string;
             number?: number;
             title?: string;
+            /** @description An issue is open or closed; a pull request is open, draft, merged or closed. */
             state?: string;
         };
         LinkList: {

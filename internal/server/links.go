@@ -61,7 +61,7 @@ func (f *forgeLinks) credential(ctx context.Context) string {
 }
 
 // ResolveIssueRef fills the reference's title and state (open, closed, or
-// merged for a pull request); a link that is not a GitHub reference passes
+// merged or draft for a pull request); a link that is not a GitHub reference passes
 // through unchanged. It is boardservice.LinkResolver.
 func (f *forgeLinks) ResolveIssueRef(ctx context.Context, link board.Link) (board.Link, error) {
 	if !link.IsGitHubRef() {
@@ -109,6 +109,7 @@ func (f *forgeLinks) fetch(ctx context.Context, link board.Link) (board.Link, er
 	var body struct {
 		Title       string `json:"title"`
 		State       string `json:"state"`
+		Draft       bool   `json:"draft"`
 		PullRequest *struct {
 			MergedAt *string `json:"merged_at"`
 		} `json:"pull_request"`
@@ -120,6 +121,9 @@ func (f *forgeLinks) fetch(ctx context.Context, link board.Link) (board.Link, er
 	link.State = body.State
 	if body.PullRequest != nil && body.PullRequest.MergedAt != nil && *body.PullRequest.MergedAt != "" {
 		link.State = "merged"
+	} else if body.PullRequest != nil && body.Draft && body.State == "open" {
+		// An open pull request still a draft, as github.com draws it.
+		link.State = "draft"
 	}
 	return link, nil
 }

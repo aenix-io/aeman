@@ -505,3 +505,17 @@ func (v *visibleBackend) SetTeamPoints(ctx context.Context, bd board.Board, team
 func (v *visibleBackend) CheckWrite(ctx context.Context, bd board.Board, card board.Card) error {
 	return v.write(ctx, bd, card)
 }
+
+// ResolveIssueRef resolves a card's GitHub reference through the store this
+// wraps. The wrapper embeds only boardservice.Backend, so the store's link
+// resolver did not come with it: the REST and MCP doors, which serve a
+// visitor through this wrapper, answered every link unresolved — no title,
+// no state, a merged pull request never shown as merged. Titles and states
+// of public references are the same for every visitor.
+func (v *visibleBackend) ResolveIssueRef(ctx context.Context, link board.Link) (board.Link, error) {
+	resolver, ok := v.Backend.(boardservice.LinkResolver)
+	if !ok {
+		return link, fmt.Errorf("%w: the backend keeps no forge credential", errUnresolvedLink)
+	}
+	return resolver.ResolveIssueRef(ctx, link)
+}
