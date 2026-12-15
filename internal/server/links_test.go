@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aenix-io/aeman/pkg/board"
+	"github.com/aenix-io/aeman/pkg/boardservice"
 )
 
 // Link titles in git mode: a GitHub issue or PR referenced in a card's
@@ -35,6 +36,8 @@ func fakeIssueForge(t *testing.T, calls *atomic.Int32) *httptest.Server {
 			_, _ = w.Write([]byte(`{"title":"Fix the Safari login","state":"closed","pull_request":{"merged_at":"2026-08-20T10:00:00Z"}}`))
 		case "/repos/acme/app/issues/9":
 			_, _ = w.Write([]byte(`{"title":"Abandoned","state":"closed","pull_request":{"merged_at":null}}`))
+		case "/repos/acme/app/issues/10":
+			_, _ = w.Write([]byte(`{"title":"WIP: Safari login","state":"open","draft":true,"pull_request":{"merged_at":null}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -58,6 +61,12 @@ func TestForgeLinksResolveIssueAndPullState(t *testing.T) {
 	closed, err := fl.ResolveIssueRef(context.Background(), board.Link{URL: "https://github.com/acme/app/pull/9", Kind: "pull", Owner: "acme", Repo: "app", Number: 9})
 	if err != nil || closed.State != "closed" {
 		t.Fatalf("closed pull = %+v, %v", closed, err)
+	}
+	// An open pull request still a draft reads as a draft, as github.com
+	// draws it; the card shows it greyed.
+	draft, err := fl.ResolveIssueRef(context.Background(), board.Link{URL: "https://github.com/acme/app/pull/10", Kind: "pull", Owner: "acme", Repo: "app", Number: 10})
+	if err != nil || draft.State != "draft" {
+		t.Fatalf("draft pull = %+v, %v", draft, err)
 	}
 	// The link keeps everything it came with.
 	if issue.URL == "" || issue.Kind != "issue" || issue.Owner != "acme" || issue.Repo != "app" || issue.Number != 7 {
@@ -123,5 +132,25 @@ func TestForgeLinksCacheExpires(t *testing.T) {
 	}
 	if !strings.HasPrefix(forge.URL, "http") {
 		t.Fatal("sanity")
+	}
+}
+
+// The REST and MCP doors serve a visitor through visibleBackend, which
+// wrapped the store and dropped its link resolver on the way: a card's
+// links went out with no title and no state, so a merged pull request never
+// showed as merged (reported 2026-12-15). The wrapper resolves through the
+// store it wraps.
+func TestAVisitorsBackendResolvesLinks(t *testing.T) {
+	var calls atomic.Int32
+	forge := fakeIssueForge(t, &calls)
+	store := &storeBackend{git: &gitSync{links: newForgeLinks(forge.URL, guardedClient(forge), "srv-token")}}
+	var v any = &visibleBackend{Backend: store}
+	resolver, ok := v.(boardservice.LinkResolver)
+	if !ok {
+		t.Fatal("the visitor's backend resolves no links")
+	}
+	merged, err := resolver.ResolveIssueRef(context.Background(), board.Link{URL: "https://github.com/acme/app/pull/8", Kind: "pull", Owner: "acme", Repo: "app", Number: 8})
+	if err != nil || merged.State != "merged" {
+		t.Fatalf("merged pull through the visitor's backend = %+v, %v", merged, err)
 	}
 }

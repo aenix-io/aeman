@@ -2406,6 +2406,9 @@ components:
           type: string
         state:
           type: string
+          description: >-
+            An issue is open or closed; a pull request is open, draft, merged
+            or closed.
     LinkList:
       type: object
       additionalProperties: false
