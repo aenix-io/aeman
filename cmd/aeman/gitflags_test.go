@@ -834,3 +834,42 @@ func TestFlagArgsKeepsADefaultStateDirectoryADefault(t *testing.T) {
 		t.Fatalf("unit state = %q default=%v, want %q as the default", got.StateDir, got.StateDirIsDefault, want.StateDir)
 	}
 }
+
+// The links App (G99) is OPTIONAL and apart from the server's own App: set
+// up only when cards link to private issues and pull requests, it is read
+// from AEMAN_LINKS_APP_ID and its key (inline, base64, or a file), and its
+// absence leaves the board as it was.
+func TestGitConfigBuildsTheOptionalLinksApp(t *testing.T) {
+	pemKey := testAppKeyPEM(t)
+	parse := func(env map[string]string) (*server.GitConfig, error) {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		gf := addGitFlags(fs, func(k string) string { return env[k] })
+		if err := fs.Parse(nil); err != nil {
+			t.Fatal(err)
+		}
+		return gf.config()
+	}
+	cfg, err := parse(map[string]string{
+		"AEMAN_REPOS":     "board=https://github.com/acme/board.git",
+		"AEMAN_GIT_TOKEN": "push",
+	})
+	if err != nil || cfg.LinksApp != nil {
+		t.Fatalf("without it: links app = %v, err = %v", cfg.LinksApp, err)
+	}
+	cfg, err = parse(map[string]string{
+		"AEMAN_REPOS":         "board=https://github.com/acme/board.git",
+		"AEMAN_GIT_TOKEN":     "push",
+		"AEMAN_LINKS_APP_ID":  "777",
+		"AEMAN_LINKS_APP_KEY": base64.StdEncoding.EncodeToString(pemKey),
+	})
+	if err != nil || cfg.LinksApp == nil || cfg.App != nil || cfg.Token != "push" {
+		t.Fatalf("with it: links app = %v, app = %v, token = %q, err = %v", cfg.LinksApp, cfg.App, cfg.Token, err)
+	}
+	if _, err := parse(map[string]string{
+		"AEMAN_REPOS":        "board=https://github.com/acme/board.git",
+		"AEMAN_GIT_TOKEN":    "push",
+		"AEMAN_LINKS_APP_ID": "777",
+	}); err == nil {
+		t.Fatal("a links app id without a key must be refused")
+	}
+}

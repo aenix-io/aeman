@@ -66,6 +66,14 @@ type GitConfig struct {
 	// nothing that quietly expires in a .env file. A repository that names
 	// its own Token keeps it; the App covers the rest. GitHub only.
 	App *forge.GitHubApp
+	// LinksApp is an OPTIONAL read-only GitHub App (Issues and Pull requests
+	// read, no Contents) installed on the organisations whose PRIVATE issues
+	// and pull requests cards link to (G99). A reference to a repository it
+	// is installed on is read with its installation token; every other one
+	// with the server's own credential. Set it up only when such references
+	// exist: the server's App is installed on the board's repository alone,
+	// and widening its installation would widen its write too.
+	LinksApp *forge.GitHubApp
 	// Forge is the code host the repositories live on: it says how the
 	// token travels over HTTPS (the basic-auth username differs per forge).
 	// GitHub when nil.
@@ -306,6 +314,9 @@ func openGitStore(store *boardStore, cfg *GitConfig, log *slog.Logger, lock *dat
 		}
 	}
 	links := newForgeLinks(githubAPIBase, &http.Client{Timeout: 10 * time.Second}, linksToken)
+	if cfg.LinksApp != nil && f.Kind() == forge.GitHub {
+		links.app = cfg.LinksApp
+	}
 	if linksToken == "" && cfg.App != nil && f.Kind() == forge.GitHub && len(cfg.Repos) > 0 {
 		app, primary := cfg.App, cfg.Repos[0].URL
 		links.tokenFn = func(ctx context.Context) string {
