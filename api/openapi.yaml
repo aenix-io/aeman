@@ -1497,6 +1497,7 @@ components:
             - planningCard
             - pointsRequired
             - reviewCardLink
+            - selfReview
             - setupRequired
             - somebodysCard
             - storeLost
