@@ -54,6 +54,10 @@ func (s *Service) takeReview(ctx context.Context, b board.Board, review board.Ca
 	sprint := ""
 	zone := board.ZoneYellow
 	if original, ok := findCard(b, review.ReviewOf); ok {
+		// Nobody on the task reviews it (K17).
+		if err := notOwnWork(original, reviewer); err != nil {
+			return err
+		}
 		sprint = original.SprintStart
 		zone = board.ReviewZone(original.Zone)
 	}

@@ -105,6 +105,22 @@ var ErrBackwardsDefer = errors.New("defer moves a card forward: days must be pos
 // because somebody was asked, so there is nothing to create without them.
 var ErrNoReviewer = errors.New("a review needs a reviewer")
 
+// ErrSelfReview is a reviewer who is on the task under review (K17). A review
+// of one's own work is no review: the task goes to review with nobody named,
+// and its review waits in the team's backlog for somebody else.
+var ErrSelfReview = errors.New("the reviewer is on the task under review: a review of one's own work is no review; put the task on review with nobody named and it waits in its team's backlog")
+
+// notOwnWork refuses a reviewer who is on the task under review (K17).
+// GitHub logins are matched as GitHub matches them, case aside.
+func notOwnWork(task board.Card, reviewer string) error {
+	for _, a := range task.Assignees {
+		if strings.EqualFold(a, strings.TrimSpace(reviewer)) {
+			return ErrSelfReview
+		}
+	}
+	return nil
+}
+
 // ErrEmptyNote is a note with no words in it.
 var ErrEmptyNote = errors.New("a note needs text")
 
@@ -2399,6 +2415,9 @@ func (s *Service) SendToReview(ctx context.Context, boardID string, itemID, revi
 	if err != nil {
 		return board.Card{}, err
 	}
+	if err := notOwnWork(card, reviewer); err != nil {
+		return board.Card{}, err
+	}
 	// Sending a card that is ALREADY on review changes who reviews it — the
 	// second reviewer replaces the first rather than standing beside them.
 	// Two review cards on one original is a state no board can draw: the
@@ -2433,6 +2452,9 @@ func (s *Service) sendToReview(ctx context.Context, b board.Board, card board.Ca
 	// A review carries an owner and a team's sprint: a planning card has
 	// neither to give (H3).
 	if err := notAPlanningCard(card, "review"); err != nil {
+		return board.Card{}, err
+	}
+	if err := notOwnWork(card, reviewer); err != nil {
 		return board.Card{}, err
 	}
 	if day == "" {
@@ -2494,6 +2516,9 @@ func (s *Service) sendToReview(ctx context.Context, b board.Board, card board.Ca
 func (s *Service) ReassignReviewer(ctx context.Context, boardID string, itemID, reviewer, day string, zone board.ZoneKey) error {
 	b, card, err := s.loadCard(ctx, boardID, itemID)
 	if err != nil {
+		return err
+	}
+	if err := notOwnWork(card, reviewer); err != nil {
 		return err
 	}
 	reviewCard, ok := findReviewCard(b, card.ItemID)
@@ -2616,6 +2641,11 @@ func (s *Service) SetAssignee(ctx context.Context, boardID string, itemID, login
 	// field alone left a parked review with somebody on it — on no board —
 	// or one in work with nobody.
 	if card.ReviewOf != "" {
+		if original, ok := findCard(b, card.ReviewOf); ok && login != "" {
+			if err := notOwnWork(original, login); err != nil {
+				return err
+			}
+		}
 		if login != "" && board.NeedsReviewer(card) {
 			return s.takeReview(ctx, b, card, login)
 		}

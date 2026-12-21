@@ -143,6 +143,7 @@ var sentinels = []struct {
 	{boardservice.ErrEmptyTitle, http.StatusUnprocessableEntity, "emptyTitle"},
 	{boardservice.ErrBackwardsDefer, http.StatusUnprocessableEntity, "backwardsDefer"},
 	{boardservice.ErrNoReviewer, http.StatusUnprocessableEntity, "noReviewer"},
+	{boardservice.ErrSelfReview, http.StatusUnprocessableEntity, "selfReview"},
 	{boardservice.ErrEmptyNote, http.StatusUnprocessableEntity, "emptyNote"},
 	{boardservice.ErrEndBeforeStart, http.StatusUnprocessableEntity, "endBeforeStart"},
 	{boardservice.ErrCrossDomain, http.StatusUnprocessableEntity, "crossDomain"},

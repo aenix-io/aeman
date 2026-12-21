@@ -272,6 +272,7 @@ const (
 	PlanningCard            ProblemCode = "planningCard"
 	PointsRequired          ProblemCode = "pointsRequired"
 	ReviewCardLink          ProblemCode = "reviewCardLink"
+	SelfReview              ProblemCode = "selfReview"
 	SetupRequired           ProblemCode = "setupRequired"
 	SomebodysCard           ProblemCode = "somebodysCard"
 	StoreLost               ProblemCode = "storeLost"
@@ -418,6 +419,8 @@ func (e ProblemCode) Valid() bool {
 	case PointsRequired:
 		return true
 	case ReviewCardLink:
+		return true
+	case SelfReview:
 		return true
 	case SetupRequired:
 		return true
