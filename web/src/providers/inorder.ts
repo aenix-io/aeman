@@ -31,11 +31,18 @@ export interface InOrder {
   busy: () => boolean;
   /** idle resolves once every write made so far has been answered. */
   idle: () => Promise<void>;
+  /** mark is taken when something is asked of the server — a listing — or
+   *  when a frame arrives; stale(mark) then says whether the answer may
+   *  predate a write of this tab's: one was in flight, or one began since.
+   *  Such an answer would put a card this tab just moved back where it was. */
+  mark: () => number;
+  stale: (mark: number) => boolean;
 }
 
 export function inOrderProvider(inner: Provider): InOrder {
   let tail: Promise<unknown> = Promise.resolve();
   let pending = 0;
+  let started = 0;
   const provider = new Proxy(inner, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver) as unknown;
@@ -48,6 +55,7 @@ export function inOrderProvider(inner: Provider): InOrder {
       }
       return (...args: unknown[]) => {
         pending++;
+        started++;
         const run = tail.then(() => call(...args));
         // The next write waits for this one whatever its answer; the answer,
         // a failure included, goes to the caller.
@@ -65,6 +73,8 @@ export function inOrderProvider(inner: Provider): InOrder {
   return {
     provider,
     busy: () => pending > 0,
+    mark: () => started,
+    stale: (mark) => pending > 0 || started !== mark,
     idle: async () => {
       // A write made while waiting joins the wait.
       while (pending > 0) {

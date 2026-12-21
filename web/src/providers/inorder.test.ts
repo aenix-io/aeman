@@ -106,4 +106,50 @@ describe("inOrderProvider", () => {
     expect(idle).toBe(true);
     expect(w.busy()).toBe(false);
   });
+
+  // Reported again on the live board (2026-12-21): a dropped card often
+  // sprang back to where it stood. Every move ANYONE makes sends the other
+  // tabs the board's whole order; one made by somebody else just before this
+  // tab's drop reached the server arrives after the drop was drawn, carries
+  // the order without it, and the server never sends this tab its own order
+  // back to correct it. An answer the server put together before this tab's
+  // write was applied cannot be told from a fresh one by itself: what tells
+  // them apart is whether a write was in flight, or began, since it was asked.
+  describe("whether something read from the server may predate this tab's writes", () => {
+    it("is fresh when no write was made since it was asked for", () => {
+      const w = inOrderProvider(fake([], new Map()));
+      const mark = w.mark();
+      expect(w.stale(mark)).toBe(false);
+    });
+
+    it("is stale while a write is in flight, the one asked for after it included", () => {
+      const gates = new Map<string, ReturnType<typeof deferred>>();
+      const w = inOrderProvider(fake([], gates));
+      void w.provider.moveTo("a", {});
+      expect(w.stale(w.mark())).toBe(true);
+    });
+
+    it("is stale when a write began after it was asked for, even once that write was answered", async () => {
+      const gates = new Map<string, ReturnType<typeof deferred>>();
+      const w = inOrderProvider(fake([], gates));
+      const mark = w.mark();
+      const write = w.provider.moveTo("a", {});
+      await new Promise((r) => setTimeout(r, 0));
+      gates.get("a")!.resolve();
+      await write;
+      await w.idle();
+      expect(w.busy()).toBe(false);
+      expect(w.stale(mark)).toBe(true);
+      // Asked for again now, the answer holds the write.
+      expect(w.stale(w.mark())).toBe(false);
+    });
+
+    it("is not made stale by a read or presence", async () => {
+      const w = inOrderProvider(fake([], new Map()));
+      const mark = w.mark();
+      await w.provider.listCards({} as never);
+      await w.provider.setPresence(null as never, null as never);
+      expect(w.stale(mark)).toBe(false);
+    });
+  });
 });

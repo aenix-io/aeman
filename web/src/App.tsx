@@ -1058,10 +1058,22 @@ export function App() {
       // Identity + sprints AND the active view's cards together, swapped in
       // as one board: a reload() must never leave the board empty while the
       // cards are still in flight (loadBoard itself carries no cards).
-      const [loaded, lists] = await Promise.all([
-        provider.loadBoard(boardQueryRef.current),
-        Promise.all(activeQueriesRef.current.map((q) => provider.listCards(q))),
-      ]);
+      // An answer put together before one of this tab's writes was applied
+      // would put the card it moved back where it stood: it is asked for
+      // again once every write is answered (providers/inorder.ts).
+      let loaded: Awaited<ReturnType<typeof provider.loadBoard>>;
+      let lists: Awaited<ReturnType<typeof provider.listCards>>[];
+      for (;;) {
+        await inOrder.idle();
+        const mark = inOrder.mark();
+        [loaded, lists] = await Promise.all([
+          provider.loadBoard(boardQueryRef.current),
+          Promise.all(activeQueriesRef.current.map((q) => provider.listCards(q))),
+        ]);
+        if (!inOrder.stale(mark)) {
+          break;
+        }
+      }
       setAsOf(listingMoment(lists));
       loadedBoardKey.current = queryString(boardQueryRef.current);
       // An EMPTY board query is the live board: remember its pointers, since
@@ -1089,7 +1101,7 @@ export function App() {
     } finally {
       endLoad();
     }
-  }, [provider, beginLoad, endLoad]);
+  }, [provider, inOrder, beginLoad, endLoad]);
   boardQueryRef.current = boardQuery;
 
   // Load the active view's cards whenever the selection (view/day/teams) changes
@@ -1103,12 +1115,20 @@ export function App() {
     let cancelled = false;
     beginLoad();
     const wantBoard = loadedBoardKey.current !== boardKey;
+    const mark = inOrder.mark();
     Promise.all([
       Promise.all(activeQueriesRef.current.map((q) => provider.listCards(q))),
       wantBoard ? provider.loadBoard(boardQuery) : Promise.resolve(null),
     ])
       .then(([lists, loaded]) => {
         if (cancelled) {
+          return;
+        }
+        // Answered across one of this tab's writes: it may not hold it, and
+        // merging it would move that card back. The reload asks again once
+        // the writes are answered, the board included.
+        if (inOrder.stale(mark)) {
+          reloadRef.current();
           return;
         }
         if (loaded) {
@@ -1151,7 +1171,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [boardLoaded, activeKey, boardKey, boardQuery, provider, beginLoad, endLoad]);
+  }, [boardLoaded, activeKey, boardKey, boardQuery, provider, inOrder, beginLoad, endLoad]);
 
   // The board loads once the session is known (and, in OAuth mode, signed in).
   // A visitor the server turns away gets the load error as the placeholder.
@@ -1481,6 +1501,15 @@ export function App() {
         return;
       }
       if (frame.kind === "Ordering") {
+        // Every move anyone makes sends the whole board's order, and the
+        // server never sends this tab its own. One sent for somebody else's
+        // move while this tab's is still on its way does not hold it: applied,
+        // it puts the card just dropped back where it stood, for good. The
+        // board is listed again instead, once this tab's writes are answered.
+        if (inOrder.busy()) {
+          reloadRef.current();
+          return;
+        }
         reorderCards(frame.object.spec.uids);
         // The whole board's order: what the Backlog sorts by (K14) — a plan
         // item moved on the Strategy board takes its tasks with it.
@@ -1526,6 +1555,7 @@ export function App() {
     authenticated,
     watchKey,
     provider,
+    inOrder,
     addCard,
     removeCard,
     patchCard,
