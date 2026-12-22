@@ -2102,17 +2102,17 @@ export function TeamBoard({
         groups={groups}
         // Three dots after the first few tasks of a person's plan (zonefold.ts).
         // Grouped by plan, the heads divide it already.
-        cutOf={(g) => {
+        cutOf={(g, after) => {
           const at = PLAN_ZONES.indexOf(g.meta.zone);
           if (groupByParent || at < 0) {
             return null;
           }
           const cut = cutAfter(
-            PLAN_ZONES.map((z) => groups.find((x) => x.key === cellKey(g.meta.engineer, z))?.cards ?? []),
+            PLAN_ZONES.map((z) => after.cardsOf(cellKey(g.meta.engineer, z))),
             PLAN_SHOWN,
-            isSubtask,
+            after.nested,
           );
-          return cut?.band === at ? { at: cut.at, folded: false, node: <ZoneDots /> } : null;
+          return cut?.band === at ? { before: after.cardsOf(g.key)[cut.at]?.itemId ?? null, folded: false, node: <ZoneDots /> } : null;
         }}
         isRecord={(c) => !!c.asOf}
         hasSubtasks={(c) => !groupByParent && (childrenOf.get(c.itemId) ?? []).length > 0}

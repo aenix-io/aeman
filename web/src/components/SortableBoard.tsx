@@ -103,6 +103,35 @@ export interface DropResult<Meta> {
   groupUnder: string | null;
 }
 
+/** The board as letting go now would leave it: the card in hand where its
+ *  landing card stands. With no card in hand, the board as it is. */
+export interface AfterDrop {
+  cardsOf: (key: string) => CardModel[];
+  nested: (card: CardModel) => boolean;
+}
+
+function afterDrop<Meta>(
+  groups: readonly BoardGroup<Meta>[],
+  held: { card: CardModel; at: LandingAt } | null,
+  parentOf: (card: CardModel) => string | undefined,
+): AfterDrop {
+  return {
+    cardsOf: (key) => {
+      const cards = groups.find((g) => g.key === key)?.cards ?? [];
+      if (!held) {
+        return cards;
+      }
+      const rest = cards.filter((c) => c.itemId !== held.card.itemId);
+      if (held.at.group !== key) {
+        return rest;
+      }
+      const i = rest.findIndex((c) => c.itemId === held.at.before);
+      return i < 0 ? [...rest, held.card] : [...rest.slice(0, i), held.card, ...rest.slice(i)];
+    },
+    nested: (c) => (held && c.itemId === held.card.itemId ? held.at.nested : parentOf(c) !== undefined),
+  };
+}
+
 interface SortableBoardProps<Meta> {
   /** Source-of-truth groups derived from board state. */
   groups: BoardGroup<Meta>[];
@@ -123,11 +152,18 @@ interface SortableBoardProps<Meta> {
    *  i-th — the insert "+" (InsertGap). Return null where there is none.
    *  Not drawn while a card is being dragged. */
   renderGap?: (group: BoardGroup<Meta>, at: number) => ReactNode;
-  /** Where a group is cut (zonefold.ts): `node` is drawn before the row at
-   *  index `at` — after the last one when that is their number — and with `folded` that row and all below it are not drawn.
-   *  They stay in the group: a drop keeps their order, and one at the
-   *  group's end lands right above them, not behind them. */
-  cutOf?: (group: BoardGroup<Meta>) => { at: number; folded: boolean; node: ReactNode } | null;
+  /** Where a group is cut (zonefold.ts): `node` is drawn before the row
+   *  `before` — null: after the last one — and with `folded` that row and
+   *  all below it are not drawn. They stay in the group: a drop keeps their
+   *  order, and one at the group's end lands right above them, not behind
+   *  them. `after` is the board as the drop would leave it, for a cut that
+   *  stands, while a card is in hand, where it will. A node that moves so
+   *  is marked data-drag-spacer: the rows are read as if it took no room,
+   *  or its move would read as another target. */
+  cutOf?: (
+    group: BoardGroup<Meta>,
+    after: AfterDrop,
+  ) => { before: string | null; folded: boolean; node: ReactNode } | null;
   /** Optional layout wrapper. Receives every rendered group node keyed by
    *  group.key and arranges them (e.g. the Team grid groups cells into columns).
    *  Defaults to rendering the group nodes in their natural order. */
@@ -225,6 +261,9 @@ interface Flight {
   drop: Drop | null;
   /** The landing card as drawn, which pushes the rows below it. */
   ghost: Ghost | null;
+  /** It and the cuts that move with it, bottom to top: the rows are read,
+   *  and the pointer placed, as if none of them took room. */
+  spacers: Ghost[];
   scrollers: HTMLElement[];
   frame: number | null;
   remeasure: number | null;
@@ -406,15 +445,19 @@ export function SortableBoard<Meta>({
     }
     // The landing card pushes the rows below it: they are read where they
     // stand without it, or the push would read as another target.
-    const el = root.current?.querySelector<HTMLElement>("[data-drag-ghost]");
-    if (el) {
+    const spacer = (el: HTMLElement): Ghost => {
       const r = el.getBoundingClientRect();
       const gap = parseFloat(el.parentElement ? getComputedStyle(el.parentElement).rowGap : "") || 0;
-      f.ghost = { top: r.top, bottom: r.bottom, left: r.left, right: r.right, shift: r.height + gap };
-    } else {
-      f.ghost = null;
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, shift: r.height + gap };
+    };
+    const el = root.current?.querySelector<HTMLElement>("[data-drag-ghost]");
+    f.ghost = el ? spacer(el) : null;
+    f.spacers = [...(root.current?.querySelectorAll<HTMLElement>("[data-drag-spacer]") ?? [])].map(spacer);
+    if (f.ghost) {
+      f.spacers.push(f.ghost);
     }
-    f.boxes = boxesWithoutGhost(boxes, f.ghost);
+    f.spacers.sort((a, b) => b.top - a.top);
+    f.boxes = f.spacers.reduce<GroupBox[]>(boxesWithoutGhost, boxes);
   };
 
   // The end of a folded group is where its drawn rows end: before the first
@@ -424,8 +467,8 @@ export function SortableBoard<Meta>({
       return a;
     }
     const g = live.current.groups.find((x) => x.key === a.group);
-    const cut = g && live.current.cutOf?.(g);
-    return g && cut?.folded && cut.at < g.cards.length ? { group: a.group, row: g.cards[cut.at].itemId, zone: "before" } : a;
+    const cut = g && live.current.cutOf?.(g, afterDrop(live.current.groups, null, live.current.parentOf));
+    return cut?.folded && cut.before !== null ? { group: a.group, row: cut.before, zone: "before" } : a;
   };
 
   // Read the target at the pointer; redraw the mark only when it changed.
@@ -441,9 +484,13 @@ export function SortableBoard<Meta>({
       return !!t && (cg ? cg(cardNow(f.lift), t) : true);
     };
     // Over the landing card itself the aim holds.
-    const p = pointerInBase(f.pointer, f.ghost);
-    if (p === null) {
-      return;
+    let p = f.pointer;
+    for (const s of f.spacers) {
+      const q = pointerInBase(p, s);
+      if (q === null && s === f.ghost) {
+        return;
+      }
+      p = q ?? { x: p.x, y: s.top };
     }
     f.aim = aimAt(f.boxes, p.x, p.y, f.aim, canInto);
     const drop = resolveDrop(aboveFold(f.aim), ctx);
@@ -561,6 +608,7 @@ export function SortableBoard<Meta>({
         f.aim = null;
         f.drop = null;
         f.ghost = null;
+        f.spacers = [];
         f.frame = null;
         f.remeasure = null;
         // The scrollers around the groups — the Team grid draws its own
@@ -675,26 +723,41 @@ export function SortableBoard<Meta>({
   };
 
   const activeId = lift?.id ?? null;
+  const after = afterDrop(groups, lift && landingAt ? { card: lift.card, at: landingAt } : null, parentOf);
   const nodes = new Map<string, ReactNode>();
   for (const group of groups) {
     const gap = (at: number) => (renderGap && activeId === null ? renderGap(group, at) : null);
     const here = lift && landingAt?.group === group.key ? landingAt : null;
-    const landing = (before: string | null) =>
+    const cut = cutOf?.(group, after) ?? null;
+    const ghost = (before: string | null) =>
       here && here.before === before ? (
         <div data-drag-ghost="" className={`drag-landing${here.nested ? " drag-landing-nested" : ""}`}>
           <Landing card={lift!.card} subtasks={hasSubtasks?.(lift!.card) ?? false} />
         </div>
       ) : null;
-    const cut = cutOf?.(group) ?? null;
-    const shown = cut?.folded ? group.cards.slice(0, cut.at) : group.cards;
+    // The landing card before a row, and the cut above it when the landing
+    // card is the first one below the cut.
+    const landing = (before: string | null) => {
+      const g = ghost(before);
+      return g && cut && cut.before === activeId ? (
+        <>
+          {cut.node}
+          {g}
+        </>
+      ) : (
+        g
+      );
+    };
+    const cutAt = cut?.folded ? group.cards.findIndex((c) => c.itemId === cut.before) : -1;
+    const shown = cutAt < 0 ? group.cards : group.cards.slice(0, cutAt);
     const landsBelow = !!cut?.folded && !!here && !shown.some((c) => c.itemId === here.before);
     const body = (
       <>
         {gap(0)}
         {shown.map((c, i) => (
           <Fragment key={c.itemId}>
-            {cut?.at === i ? cut.node : null}
             {landing(c.itemId)}
+            {cut?.before === c.itemId && c.itemId !== activeId ? cut.node : null}
             {renderHead?.(c, group)}
             <Row
               id={c.itemId}
@@ -711,7 +774,7 @@ export function SortableBoard<Meta>({
           </Fragment>
         ))}
         {landsBelow ? landing(here!.before) : landing(null)}
-        {cut && cut.at >= shown.length ? cut.node : null}
+        {cut && (cut.folded || cut.before === null) ? cut.node : null}
       </>
     );
     nodes.set(

@@ -14,7 +14,7 @@ export function ZoneFold({ open, below, onToggle }: { open: boolean; below: numb
 /** ZoneDots is the three dots the Team board draws at the same cut. */
 export function ZoneDots() {
   return (
-    <div className="zone-dots" role="separator">
+    <div className="zone-dots" data-drag-spacer="" role="separator">
       <span />
       <span />
       <span />

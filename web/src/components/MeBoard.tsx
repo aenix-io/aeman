@@ -1460,7 +1460,7 @@ export function MeBoard({
     (g: BoardGroup<MeMeta>) =>
       planCut && PLAN_ZONES[planOpen ? PLAN_ZONES.length - 1 : planCut.band] === g.meta.zone
         ? {
-            at: planOpen ? g.cards.length : planCut.at,
+            before: planOpen ? null : (g.cards[planCut.at]?.itemId ?? null),
             folded: !planOpen,
             node: <ZoneFold open={planOpen} below={planCut.below} onToggle={() => setPlanOpen((o) => !o)} />,
           }
@@ -1484,7 +1484,8 @@ export function MeBoard({
           return [];
         }
         const cut = cutOf(g);
-        return cut?.folded ? g.cards.slice(0, cut.at) : g.cards;
+        const at = cut?.folded ? g.cards.findIndex((c) => c.itemId === cut.before) : -1;
+        return at < 0 ? g.cards : g.cards.slice(0, at);
       })
       .filter((c) => !isPlanRow(c.itemId)), [groups, cutOf, bandFolded]);
   useEffect(() => {

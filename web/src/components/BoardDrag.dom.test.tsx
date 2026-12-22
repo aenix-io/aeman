@@ -6,6 +6,7 @@ import { SortableBoard, type BoardGroup } from "./SortableBoard";
 import { MeBoard } from "./MeBoard";
 import type { Board, Card, Provider } from "../providers/types";
 import { todayIso } from "../date";
+import { cutAfter } from "../zonefold";
 
 // The Me and Team boards' drag driven the way a person drives it: pointer
 // events on the drawn rows (S22). The page has no layout here, so every
@@ -248,6 +249,94 @@ describe("a drag on the day boards, driven by the pointer", () => {
     expect(a.getAttribute("aria-roledescription")).toBe("draggable card");
     const r = document.querySelector('[data-drag-row="r"]')!;
     expect(r.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+// The Team board's dots (zonefold.ts) say where the plan is cut. While a card
+// is in hand they stand where they will once it is dropped there.
+describe("the cut while a card is in hand", () => {
+  const Cut = ({ groups, onDrop = vi.fn() }: { groups: BoardGroup<Meta>[]; onDrop?: () => void }) => (
+    <SortableBoard<Meta>
+      groups={groups}
+      onDrop={onDrop}
+      cutOf={(g, after) => {
+        const cards = after.cardsOf(g.key);
+        const cut = cutAfter([cards], 4, after.nested);
+        return cut && { before: cards[cut.at]?.itemId ?? null, folded: false, node: <i data-drag-spacer="" className="dots" /> };
+      }}
+      renderCard={(c) => <div className="card">{c.title}</div>}
+      renderGroup={(g, body, { dropRef }) => (
+        <section key={g.key} ref={dropRef as never}>
+          {body}
+        </section>
+      )}
+    />
+  );
+  // What is drawn in a group, top to bottom: "*" the landing card, "|" the dots.
+  const seen = (key: string) =>
+    [...document.querySelectorAll<HTMLElement>(`[data-drag-group-box="${key}"] :is([data-drag-row], [data-drag-ghost], .dots)`)]
+      .filter((e) => !e.classList.contains("drag-row-lifted"))
+      .map((e) => (e.className === "dots" ? "|" : e.dataset.dragRow ?? "*"))
+      .join("");
+  const cards = (ids: string) => [...ids].map((id) => card(id));
+  const over = (id: string, down: number) => {
+    const p = at(id, down);
+    moveTo(p.x, p.y);
+  };
+
+  it("moves up a card when one from below it is held above it", () => {
+    draw(<Cut groups={groupsOf({ z: cards("abcdef") })} />);
+    expect(seen("z")).toBe("abcd|ef");
+    const p = press("f");
+    moveTo(p.x, p.y - 10);
+    expect(seen("z")).toBe("abcd|e*");
+    over("b", 0.1);
+    expect(seen("z")).toBe("a*bc|de");
+  });
+
+  it("moves down a card when one from above it is held below it", () => {
+    draw(<Cut groups={groupsOf({ z: cards("abcdef") })} />);
+    press("a");
+    over("f", 0.9);
+    expect(seen("z")).toBe("bcde|f*");
+  });
+
+  it("stands under the landing card that is the fourth, and above the one that is the fifth", () => {
+    draw(<Cut groups={groupsOf({ z: cards("abcdef") })} />);
+    press("f");
+    over("d", 0.1);
+    expect(seen("z")).toBe("abc*|de");
+    over("d", 0.9);
+    expect(seen("z")).toBe("abcd|*e");
+  });
+
+  it("appears in the group a fifth card is held over, and goes from the one it leaves with four", () => {
+    draw(<Cut groups={groupsOf({ y: cards("abcde"), z: cards("pqrs") })} />);
+    press("a");
+    over("q", 0.1);
+    expect(seen("y")).toBe("bcde");
+    expect(seen("z")).toBe("p*qr|s");
+  });
+
+  it("does not count a card held as a subtask, and counts a subtask pulled out", () => {
+    const sub = card("s", { parent: "a" });
+    draw(<Cut groups={groupsOf({ z: [card("a"), sub, ...cards("bcde")] })} />);
+    expect(seen("z")).toBe("asbcd|e");
+    press("s");
+    over("e", 0.9);
+    expect(seen("z")).toBe("abcd|e*");
+    over("c", 0.1);
+    expect(seen("z")).toBe("ab*c|de");
+  });
+
+  it("comes back to where it was when the card is let go by Escape", () => {
+    draw(<Cut groups={groupsOf({ z: cards("abcdef") })} />);
+    press("f");
+    over("b", 0.1);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(seen("z")).toBe("abcd|ef");
   });
 });
 
