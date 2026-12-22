@@ -68,6 +68,8 @@ import { useKeptCreated } from "../keptcreated";
 import { NotesPanel, type DayEvent, type DayNote } from "./NotesPanel";
 import { ConnectDialog } from "./ConnectDialog";
 import { RemoveChoiceDialog } from "./RemoveChoiceDialog";
+import { ZoneFold } from "./ZoneCut";
+import { cutAfter, PLAN_SHOWN, PLAN_ZONES } from "../zonefold";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
 import { counterpartOf } from "../counterpart";
 import { ParentGroupHead, type GroupAssign } from "./ParentGroupHead";
@@ -1437,11 +1439,52 @@ export function MeBoard({
     }
   };
 
+  // The plan shows its first few tasks, counted from the top of the planned
+  // band; everything below them, the green band included, is folded behind
+  // one arrow (zonefold.ts). Grouped by plan, the heads fold it already.
+  const [planOpen, setPlanOpen] = useState(false);
+  const planCut = useMemo(
+    () =>
+      groupByParent
+        ? null
+        : cutAfter(
+            PLAN_ZONES.map((z) => groups.find((g) => g.meta.zone === z)?.cards ?? []),
+            PLAN_SHOWN,
+            isSubtask,
+          ),
+    [groups, groupByParent],
+  );
+  const cutOf = useCallback(
+    (g: BoardGroup<MeMeta>) =>
+      planCut && PLAN_ZONES[planCut.band] === g.meta.zone
+        ? {
+            at: planCut.at,
+            folded: !planOpen,
+            node: <ZoneFold open={planOpen} below={planCut.below} onToggle={() => setPlanOpen((o) => !o)} />,
+          }
+        : null,
+    [planCut, planOpen],
+  );
+  // A band wholly below the cut goes with it.
+  const bandFolded = useCallback(
+    (zone: ZoneKey) => !!planCut && !planOpen && PLAN_ZONES.indexOf(zone) > planCut.band,
+    [planCut, planOpen],
+  );
+
   // Keyboard navigation over the visible day list (zone bands top to bottom):
   // arrows move the selection, Shift+arrows reorder the selected card, Escape
   // deselects. Ignored while typing in an input.
   // A group's head row is not a card: the arrows step over it.
-  const flatCards = useMemo(() => groups.flatMap((g) => g.cards).filter((c) => !isPlanRow(c.itemId)), [groups]);
+  const flatCards = useMemo(() =>
+    groups
+      .flatMap((g) => {
+        if (bandFolded(g.meta.zone)) {
+          return [];
+        }
+        const cut = cutOf(g);
+        return cut?.folded ? g.cards.slice(0, cut.at) : g.cards;
+      })
+      .filter((c) => !isPlanRow(c.itemId)), [groups, cutOf, bandFolded]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -2229,6 +2272,7 @@ export function MeBoard({
           <div className="me-zones">
             <SortableBoard<MeMeta>
               groups={groups}
+              cutOf={cutOf}
               // A card of a team that has moved past this day is a record
               // and does not move; the rest of the board is live work (the
               // provider draws the same line — see frozenProvider).
@@ -2276,6 +2320,9 @@ export function MeBoard({
                 );
               }}
               renderGroup={(group, body, { isOver, dropRef }) => {
+                if (bandFolded(group.meta.zone)) {
+                  return null;
+                }
                 const def = ZONES[group.meta.zone];
                 return (
                   <section

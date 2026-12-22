@@ -123,6 +123,11 @@ interface SortableBoardProps<Meta> {
    *  i-th — the insert "+" (InsertGap). Return null where there is none.
    *  Not drawn while a card is being dragged. */
   renderGap?: (group: BoardGroup<Meta>, at: number) => ReactNode;
+  /** Where a group is cut (zonefold.ts): `node` is drawn before the row at
+   *  index `at` — after the last one when that is their number — and with `folded` that row and all below it are not drawn.
+   *  They stay in the group: a drop keeps their order, and one at the
+   *  group's end lands right above them, not behind them. */
+  cutOf?: (group: BoardGroup<Meta>) => { at: number; folded: boolean; node: ReactNode } | null;
   /** Optional layout wrapper. Receives every rendered group node keyed by
    *  group.key and arranges them (e.g. the Team grid groups cells into columns).
    *  Defaults to rendering the group nodes in their natural order. */
@@ -275,6 +280,7 @@ export function SortableBoard<Meta>({
   renderLayout,
   renderGap,
   renderHead,
+  cutOf,
   onDrop,
   onGroupDrop,
   onDragActiveCard,
@@ -305,8 +311,8 @@ export function SortableBoard<Meta>({
   }
   // What a drag started earlier reads: the board as it is NOW, not as it
   // was when the press began.
-  const live = useRef({ groups, cardById, parentOf, canGroup, canNest, canMoveTo, onDrop, onGroupDrop, onDragActiveCard });
-  live.current = { groups, cardById, parentOf, canGroup, canNest, canMoveTo, onDrop, onGroupDrop, onDragActiveCard };
+  const live = useRef({ groups, cardById, parentOf, canGroup, canNest, canMoveTo, cutOf, onDrop, onGroupDrop, onDragActiveCard });
+  live.current = { groups, cardById, parentOf, canGroup, canNest, canMoveTo, cutOf, onDrop, onGroupDrop, onDragActiveCard };
 
   // The group elements, by key, through one stable ref callback each.
   const groupEls = useRef(new Map<string, HTMLElement>());
@@ -411,6 +417,17 @@ export function SortableBoard<Meta>({
     f.boxes = boxesWithoutGhost(boxes, f.ghost);
   };
 
+  // The end of a folded group is where its drawn rows end: before the first
+  // row folded away.
+  const aboveFold = (a: Aim | null): Aim | null => {
+    if (a?.zone !== "end") {
+      return a;
+    }
+    const g = live.current.groups.find((x) => x.key === a.group);
+    const cut = g && live.current.cutOf?.(g);
+    return g && cut?.folded && cut.at < g.cards.length ? { group: a.group, row: g.cards[cut.at].itemId, zone: "before" } : a;
+  };
+
   // Read the target at the pointer; redraw the mark only when it changed.
   const aim = (f: Flight) => {
     const ctx = context(f.lift);
@@ -429,7 +446,7 @@ export function SortableBoard<Meta>({
       return;
     }
     f.aim = aimAt(f.boxes, p.x, p.y, f.aim, canInto);
-    const drop = resolveDrop(f.aim, ctx);
+    const drop = resolveDrop(aboveFold(f.aim), ctx);
     f.drop = drop;
     setOverGroup(drop?.group ?? null);
     const next = landingOf(drop, ctx.groups, f.lift.id) ?? homeOf(ctx.groups, f.lift.from, f.lift.id, ctx.parentOf);
@@ -668,11 +685,15 @@ export function SortableBoard<Meta>({
           <Landing card={lift!.card} subtasks={hasSubtasks?.(lift!.card) ?? false} />
         </div>
       ) : null;
+    const cut = cutOf?.(group) ?? null;
+    const shown = cut?.folded ? group.cards.slice(0, cut.at) : group.cards;
+    const landsBelow = !!cut?.folded && !!here && !shown.some((c) => c.itemId === here.before);
     const body = (
       <>
         {gap(0)}
-        {group.cards.map((c, i) => (
+        {shown.map((c, i) => (
           <Fragment key={c.itemId}>
+            {cut?.at === i ? cut.node : null}
             {landing(c.itemId)}
             {renderHead?.(c, group)}
             <Row
@@ -689,7 +710,8 @@ export function SortableBoard<Meta>({
             {gap(i + 1)}
           </Fragment>
         ))}
-        {landing(null)}
+        {landsBelow ? landing(here!.before) : landing(null)}
+        {cut && cut.at >= shown.length ? cut.node : null}
       </>
     );
     nodes.set(

@@ -865,6 +865,33 @@ body.board-dragging * {
   padding-bottom: 4px;
 }
 
+/* The cut after the first few tasks of the plan (zonefold.ts): the Me
+   board's fold arrow, the Team board's line. */
+.zone-fold {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.zone-fold:hover {
+  color: var(--fg);
+}
+.zone-line {
+  flex: none;
+  height: 2px;
+  margin: 3px 0;
+  border-radius: 1px;
+  background: var(--zone-accent);
+  opacity: 0.6;
+}
+
 /* Keep "+ add" at the bottom of the zone when there is free space (e.g. an
    empty zone made tall by its spine label), without a gap when cards fill it. */
 .zone-cards > .add-card,

@@ -361,6 +361,55 @@ describe("a drop on the Me board", () => {
     expect(props.reload).toHaveBeenCalled();
   });
 
+  const planned = (...ids: string[]) => ids.map((id) => mine(id, { zone: "gray" }));
+  const drawn = () => [...document.querySelectorAll<HTMLElement>("[data-drag-row]")].map((e) => e.dataset.dragRow);
+
+  it("folds the planned band below its fourth task behind an arrow, and unfolds it", () => {
+    drawMe([...planned("a", "b", "c", "d", "e", "f"), ...["u1", "u2", "u3", "u4", "u5"].map((id) => mine(id))], {});
+    expect(drawn().filter((id) => id!.length === 1)).toEqual(["a", "b", "c", "d"]);
+    // Only the planned band folds.
+    expect(drawn()).toContain("u5");
+    const arrow = document.querySelector<HTMLButtonElement>(".zone-fold")!;
+    expect(arrow.textContent).toContain("2 more");
+    act(() => arrow.click());
+    expect(drawn().filter((id) => id!.length === 1)).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(document.querySelector(".zone-fold")!.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("counts on into the green band, and folds that band whole when it is all below", () => {
+    const green = ["x", "y", "z"].map((id) => mine(id, { zone: "green" }));
+    drawMe([...planned("a", "b", "c"), ...green], {});
+    expect(drawn()).toEqual(["a", "b", "c", "x"]);
+    expect(document.querySelector(".zone-fold")!.textContent).toContain("2 more");
+    act(() => root!.unmount());
+    root = null;
+    drawMe([...planned("a", "b", "c", "d"), ...green], {});
+    expect(drawn()).toEqual(["a", "b", "c", "d"]);
+    const zones = document.querySelectorAll(".zone-area").length;
+    act(() => document.querySelector<HTMLButtonElement>(".zone-fold")!.click());
+    expect(drawn()).toEqual(["a", "b", "c", "d", "x", "y", "z"]);
+    expect(document.querySelectorAll(".zone-area").length).toBe(zones + 1);
+  });
+
+  it("draws no arrow for four planned tasks", () => {
+    drawMe(planned("a", "b", "c", "d"), {});
+    expect(document.querySelector(".zone-fold")).toBeNull();
+  });
+
+  it("lands a card dropped at the end of the folded band above the arrow, not behind what is folded", async () => {
+    const provider = { moveCard: vi.fn().mockResolvedValue(undefined), moveCardBefore: vi.fn().mockResolvedValue(undefined) };
+    drawMe(planned("a", "b", "c", "d", "e", "f"), provider);
+    const p = press("a");
+    moveTo(p.x, p.y + 10);
+    const d = at("d", 0.5);
+    moveTo(d.x, d.y + 200);
+    const ghost = document.querySelector("[data-drag-ghost]")!;
+    expect(ghost.compareDocumentPosition(document.querySelector(".zone-fold")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    release(d.x, d.y + 200);
+    await settle();
+    expect(provider.moveCard).toHaveBeenCalledWith("a", "d");
+  });
+
   it("says so and reloads the board when that request fails", async () => {
     const provider = { moveTo: vi.fn().mockRejectedValue(new Error("nope")), patchCard: vi.fn(), moveCard: vi.fn() };
     const props = drawMe([mine("p"), mine("p1", { parent: "p" }), mine("x")], provider);
