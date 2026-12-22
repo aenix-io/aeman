@@ -884,6 +884,24 @@ body.board-dragging * {
   color: var(--fg);
   background: color-mix(in srgb, var(--zone-accent) 12%, transparent);
 }
+/* Folded: the next card fades out under the arrow, and all of it unfolds. */
+.zone-folded {
+  position: relative;
+  padding-bottom: 8px;
+}
+.zone-peek {
+  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0.7), transparent 85%);
+  mask-image: linear-gradient(rgb(0 0 0 / 0.7), transparent 85%);
+}
+.zone-folded .zone-fold {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  align-items: flex-end;
+}
+.zone-folded .zone-fold:hover {
+  background: none;
+}
 .zone-fold svg {
   transition: transform 0.12s;
 }

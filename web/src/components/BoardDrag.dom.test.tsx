@@ -484,6 +484,22 @@ describe("a drop on the Me board", () => {
     expect([...document.querySelectorAll("[data-drag-row], .zone-fold")].at(-1)).toBe(arrows[0]);
   });
 
+  // The first card folded away shows through under the arrow, fading out: a
+  // hint that there is more, not a card to act on or to drop next to.
+  it("shows the next card under the arrow as a picture, from the green band too, and none once unfolded", () => {
+    drawMe(planned("a", "b", "c", "d", "e", "f"), {});
+    const peek = () => document.querySelector<HTMLElement>(".zone-peek");
+    expect(peek()!.textContent).toContain("e");
+    expect(peek()!.hasAttribute("inert")).toBe(true);
+    expect(peek()!.querySelector("[data-drag-row]")).toBeNull();
+    act(() => document.querySelector<HTMLButtonElement>(".zone-fold")!.click());
+    expect(peek()).toBeNull();
+    act(() => root!.unmount());
+    root = null;
+    drawMe([...planned("a", "b", "c", "d"), mine("x", { zone: "green" })], {});
+    expect(peek()!.textContent).toContain("x");
+  });
+
   it("draws no arrow for four planned tasks", () => {
     drawMe(planned("a", "b", "c", "d"), {});
     expect(document.querySelector(".zone-fold")).toBeNull();

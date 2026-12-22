@@ -1454,6 +1454,12 @@ export function MeBoard({
           ),
     [groups, groupByParent],
   );
+  // The first card folded away, which shows through under the arrow.
+  const nextCard = useMemo(() => {
+    const rows = PLAN_ZONES.map((z) => groups.find((g) => g.meta.zone === z)?.cards ?? []);
+    return planCut ? [...rows[planCut.band].slice(planCut.at), ...rows.slice(planCut.band + 1).flat()][0] : undefined;
+  }, [groups, planCut]);
+  const drawCard = useRef<(card: CardModel) => ReactNode>(() => null);
   const cutOf = useCallback(
     // Folded, the arrow stands at the cut; unfolded, at the very bottom of
     // what it unfolded — the foot of the last band.
@@ -1462,10 +1468,17 @@ export function MeBoard({
         ? {
             before: planOpen ? null : (g.cards[planCut.at]?.itemId ?? null),
             folded: !planOpen,
-            node: <ZoneFold open={planOpen} below={planCut.below} onToggle={() => setPlanOpen((o) => !o)} />,
+            node: (
+              <ZoneFold
+                open={planOpen}
+                below={planCut.below}
+                peek={() => nextCard && drawCard.current(nextCard)}
+                onToggle={() => setPlanOpen((o) => !o)}
+              />
+            ),
           }
         : null,
-    [planCut, planOpen],
+    [planCut, planOpen, nextCard],
   );
   // A band wholly below the cut goes with it.
   const bandFolded = useCallback(
@@ -2106,6 +2119,7 @@ export function MeBoard({
       }}
     />
   );
+  drawCard.current = renderMeCard;
 
   // The inline add-subtask form (the + flow), indented like a subtask row.
   const subtaskAddForm = (parent: CardModel): ReactNode => (
