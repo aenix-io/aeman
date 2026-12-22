@@ -869,6 +869,8 @@ body.board-dragging * {
    board's fold arrow, the Team board's three dots, both in the middle. */
 .zone-fold {
   align-self: stretch;
+  /* At the foot of a band taller than its cards. */
+  margin-top: auto;
   display: flex;
   justify-content: center;
   border: 0;
