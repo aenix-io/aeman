@@ -29,7 +29,7 @@ import { customerOptions, teamOptions } from "../filteroptions";
 import { bornCustomers, customerPasses, placerOf, sprintTeamOf } from "../ownership";
 import { useKeptCreated } from "../keptcreated";
 import { SprintChoiceDialog } from "./SprintChoiceDialog";
-import { ZoneLine } from "./ZoneCut";
+import { ZoneDots } from "./ZoneCut";
 import { cutAfter, PLAN_SHOWN, PLAN_ZONES } from "../zonefold";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
 import { globalOrderFromGroups, afterIdFor, placeIn } from "./dndOrder";
@@ -2100,7 +2100,7 @@ export function TeamBoard({
 
       <SortableBoard<TeamMeta>
         groups={groups}
-        // A line after the first few tasks of a person's plan (zonefold.ts).
+        // Three dots after the first few tasks of a person's plan (zonefold.ts).
         // Grouped by plan, the heads divide it already.
         cutOf={(g) => {
           const at = PLAN_ZONES.indexOf(g.meta.zone);
@@ -2112,7 +2112,7 @@ export function TeamBoard({
             PLAN_SHOWN,
             isSubtask,
           );
-          return cut?.band === at ? { at: cut.at, folded: false, node: <ZoneLine /> } : null;
+          return cut?.band === at ? { at: cut.at, folded: false, node: <ZoneDots /> } : null;
         }}
         isRecord={(c) => !!c.asOf}
         hasSubtasks={(c) => !groupByParent && (childrenOf.get(c.itemId) ?? []).length > 0}

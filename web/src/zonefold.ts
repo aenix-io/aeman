@@ -2,7 +2,7 @@
 // from the top of the planned (gray) band down, on into the nice-to-have
 // (green) one when the planned band holds fewer. The Me board folds
 // everything below the cut away behind an arrow until it is asked for; the
-// Team board shows everything and draws a line there, in each person's column.
+// Team board shows everything and draws three dots there, in each person's column.
 
 import type { ZoneKey } from "./providers/types";
 

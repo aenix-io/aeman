@@ -866,30 +866,40 @@ body.board-dragging * {
 }
 
 /* The cut after the first few tasks of the plan (zonefold.ts): the Me
-   board's fold arrow, the Team board's line. */
+   board's fold arrow, the Team board's three dots, both in the middle. */
 .zone-fold {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
   border: 0;
+  border-radius: 4px;
   background: none;
-  padding: 2px 6px;
-  font: inherit;
-  font-size: 12px;
+  padding: 2px 0;
   color: var(--muted);
   cursor: pointer;
 }
 .zone-fold:hover {
   color: var(--fg);
+  background: color-mix(in srgb, var(--zone-accent) 12%, transparent);
 }
-.zone-line {
+.zone-fold svg {
+  transition: transform 0.12s;
+}
+.zone-fold svg.open {
+  transform: rotate(180deg);
+}
+.zone-dots {
   flex: none;
-  height: 2px;
-  margin: 3px 0;
-  border-radius: 1px;
-  background: var(--zone-accent);
-  opacity: 0.6;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+.zone-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--muted);
 }
 
 /* Keep "+ add" at the bottom of the zone when there is free space (e.g. an

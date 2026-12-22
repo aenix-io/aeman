@@ -370,7 +370,7 @@ describe("a drop on the Me board", () => {
     // Only the planned band folds.
     expect(drawn()).toContain("u5");
     const arrow = document.querySelector<HTMLButtonElement>(".zone-fold")!;
-    expect(arrow.textContent).toContain("2 more");
+    expect(arrow.title).toBe("Show 2 more");
     act(() => arrow.click());
     expect(drawn().filter((id) => id!.length === 1)).toEqual(["a", "b", "c", "d", "e", "f"]);
     expect(document.querySelector(".zone-fold")!.getAttribute("aria-expanded")).toBe("true");
@@ -380,7 +380,7 @@ describe("a drop on the Me board", () => {
     const green = ["x", "y", "z"].map((id) => mine(id, { zone: "green" }));
     drawMe([...planned("a", "b", "c"), ...green], {});
     expect(drawn()).toEqual(["a", "b", "c", "x"]);
-    expect(document.querySelector(".zone-fold")!.textContent).toContain("2 more");
+    expect(document.querySelector<HTMLElement>(".zone-fold")!.title).toBe("Show 2 more");
     act(() => root!.unmount());
     root = null;
     drawMe([...planned("a", "b", "c", "d"), ...green], {});
