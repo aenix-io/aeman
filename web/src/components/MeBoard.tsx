@@ -1455,10 +1455,12 @@ export function MeBoard({
     [groups, groupByParent],
   );
   const cutOf = useCallback(
+    // Folded, the arrow stands at the cut; unfolded, at the very bottom of
+    // what it unfolded — the foot of the last band.
     (g: BoardGroup<MeMeta>) =>
-      planCut && PLAN_ZONES[planCut.band] === g.meta.zone
+      planCut && PLAN_ZONES[planOpen ? PLAN_ZONES.length - 1 : planCut.band] === g.meta.zone
         ? {
-            at: planCut.at,
+            at: planOpen ? g.cards.length : planCut.at,
             folded: !planOpen,
             node: <ZoneFold open={planOpen} below={planCut.below} onToggle={() => setPlanOpen((o) => !o)} />,
           }

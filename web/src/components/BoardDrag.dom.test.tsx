@@ -389,6 +389,10 @@ describe("a drop on the Me board", () => {
     act(() => document.querySelector<HTMLButtonElement>(".zone-fold")!.click());
     expect(drawn()).toEqual(["a", "b", "c", "d", "x", "y", "z"]);
     expect(document.querySelectorAll(".zone-area").length).toBe(zones + 1);
+    // Unfolded, the arrow stands below everything it unfolded.
+    const arrows = document.querySelectorAll(".zone-fold");
+    expect(arrows.length).toBe(1);
+    expect([...document.querySelectorAll("[data-drag-row], .zone-fold")].at(-1)).toBe(arrows[0]);
   });
 
   it("draws no arrow for four planned tasks", () => {

@@ -892,12 +892,12 @@ body.board-dragging * {
   flex: none;
   display: flex;
   justify-content: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: 5px;
+  padding: 2px 0;
 }
 .zone-dots span {
-  width: 5px;
-  height: 5px;
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
   background: var(--muted);
 }
