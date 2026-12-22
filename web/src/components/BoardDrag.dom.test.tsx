@@ -7,6 +7,7 @@ import { MeBoard } from "./MeBoard";
 import type { Board, Card, Provider } from "../providers/types";
 import { todayIso } from "../date";
 import { cutAfter } from "../zonefold";
+import { ZONES } from "../zones";
 
 // The Me and Team boards' drag driven the way a person drives it: pointer
 // events on the drawn rows (S22). The page has no layout here, so every
@@ -465,7 +466,7 @@ describe("a drop on the Me board", () => {
     expect(document.querySelector(".zone-fold")!.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("counts on into the green band, and folds that band whole when it is all below", () => {
+  it("counts on into the green band, and folds all of that band's cards when they are all below", () => {
     const green = ["x", "y", "z"].map((id) => mine(id, { zone: "green" }));
     drawMe([...planned("a", "b", "c"), ...green], {});
     expect(drawn()).toEqual(["a", "b", "c", "x"]);
@@ -477,7 +478,7 @@ describe("a drop on the Me board", () => {
     const zones = document.querySelectorAll(".zone-area").length;
     act(() => document.querySelector<HTMLButtonElement>(".zone-fold")!.click());
     expect(drawn()).toEqual(["a", "b", "c", "d", "x", "y", "z"]);
-    expect(document.querySelectorAll(".zone-area").length).toBe(zones + 1);
+    expect(document.querySelectorAll(".zone-area").length).toBe(zones);
     // Unfolded, the arrow stands below everything it unfolded.
     const arrows = document.querySelectorAll(".zone-fold");
     expect(arrows.length).toBe(1);
@@ -498,6 +499,8 @@ describe("a drop on the Me board", () => {
     root = null;
     drawMe([...planned("a", "b", "c", "d"), mine("x", { zone: "green" })], {});
     expect(peek()!.textContent).toContain("x");
+    // In its own band: a green card never reads as a planned one.
+    expect(peek()!.closest(".zone-area")!.querySelector(".zone-spine")!.textContent).toBe(ZONES.green.spine);
   });
 
   it("draws no arrow for four planned tasks", () => {

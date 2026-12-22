@@ -69,7 +69,7 @@ import { NotesPanel, type DayEvent, type DayNote } from "./NotesPanel";
 import { ConnectDialog } from "./ConnectDialog";
 import { RemoveChoiceDialog } from "./RemoveChoiceDialog";
 import { ZoneFold } from "./ZoneCut";
-import { cutAfter, PLAN_SHOWN, PLAN_ZONES } from "../zonefold";
+import { cutAfter, foldFrom, PLAN_SHOWN, PLAN_ZONES } from "../zonefold";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
 import { counterpartOf } from "../counterpart";
 import { ParentGroupHead, type GroupAssign } from "./ParentGroupHead";
@@ -1443,22 +1443,13 @@ export function MeBoard({
   // band; everything below them, the green band included, is folded behind
   // one arrow (zonefold.ts). Grouped by plan, the heads fold it already.
   const [planOpen, setPlanOpen] = useState(false);
-  const planCut = useMemo(
-    () =>
-      groupByParent
-        ? null
-        : cutAfter(
-            PLAN_ZONES.map((z) => groups.find((g) => g.meta.zone === z)?.cards ?? []),
-            PLAN_SHOWN,
-            isSubtask,
-          ),
-    [groups, groupByParent],
-  );
-  // The first card folded away, which shows through under the arrow.
-  const nextCard = useMemo(() => {
-    const rows = PLAN_ZONES.map((z) => groups.find((g) => g.meta.zone === z)?.cards ?? []);
-    return planCut ? [...rows[planCut.band].slice(planCut.at), ...rows.slice(planCut.band + 1).flat()][0] : undefined;
-  }, [groups, planCut]);
+  const { planCut, nextCard } = useMemo(() => {
+    const bands = PLAN_ZONES.map((z) => groups.find((g) => g.meta.zone === z)?.cards ?? []);
+    const cut = groupByParent ? null : cutAfter(bands, PLAN_SHOWN, isSubtask);
+    const fold = cut && foldFrom(bands, cut);
+    // The first card folded away shows through under the arrow, in its own band.
+    return { planCut: fold, nextCard: fold ? bands[fold.band][fold.at] : undefined };
+  }, [groups, groupByParent]);
   const drawCard = useRef<(card: CardModel) => ReactNode>(() => null);
   const cutOf = useCallback(
     // Folded, the arrow stands at the cut; unfolded, at the very bottom of

@@ -23,6 +23,17 @@ export interface Cut {
   below: number;
 }
 
+/** foldFrom is where the fold at a cut begins: at the first row below it, in
+ *  that row's own band — the next one when the cut's band ends there. */
+export function foldFrom(bands: readonly (readonly unknown[])[], cut: Cut): Cut {
+  let { band, at } = cut;
+  while (at >= bands[band].length && band < bands.length - 1) {
+    band++;
+    at = 0;
+  }
+  return { ...cut, band, at };
+}
+
 /** cutAfter cuts the bands' rows after their first `limit` tasks; null when
  *  they hold no more than that. */
 export function cutAfter<T>(bands: readonly (readonly T[])[], limit: number, nested: (row: T) => boolean): Cut | null {
