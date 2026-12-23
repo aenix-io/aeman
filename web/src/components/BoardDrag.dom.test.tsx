@@ -6,6 +6,8 @@ import { SortableBoard, type BoardGroup } from "./SortableBoard";
 import { MeBoard } from "./MeBoard";
 import type { Board, Card, Provider } from "../providers/types";
 import { todayIso } from "../date";
+import { cutAfter } from "../zonefold";
+import { ZONES } from "../zones";
 
 // The Me and Team boards' drag driven the way a person drives it: pointer
 // events on the drawn rows (S22). The page has no layout here, so every
@@ -251,6 +253,94 @@ describe("a drag on the day boards, driven by the pointer", () => {
   });
 });
 
+// The Team board's dots (zonefold.ts) say where the plan is cut. While a card
+// is in hand they stand where they will once it is dropped there.
+describe("the cut while a card is in hand", () => {
+  const Cut = ({ groups, onDrop = vi.fn() }: { groups: BoardGroup<Meta>[]; onDrop?: () => void }) => (
+    <SortableBoard<Meta>
+      groups={groups}
+      onDrop={onDrop}
+      cutOf={(g, after) => {
+        const cards = after.cardsOf(g.key);
+        const cut = cutAfter([cards], 4, after.nested);
+        return cut && { before: cards[cut.at]?.itemId ?? null, folded: false, node: <i data-drag-spacer="" className="dots" /> };
+      }}
+      renderCard={(c) => <div className="card">{c.title}</div>}
+      renderGroup={(g, body, { dropRef }) => (
+        <section key={g.key} ref={dropRef as never}>
+          {body}
+        </section>
+      )}
+    />
+  );
+  // What is drawn in a group, top to bottom: "*" the landing card, "|" the dots.
+  const seen = (key: string) =>
+    [...document.querySelectorAll<HTMLElement>(`[data-drag-group-box="${key}"] :is([data-drag-row], [data-drag-ghost], .dots)`)]
+      .filter((e) => !e.classList.contains("drag-row-lifted"))
+      .map((e) => (e.className === "dots" ? "|" : e.dataset.dragRow ?? "*"))
+      .join("");
+  const cards = (ids: string) => [...ids].map((id) => card(id));
+  const over = (id: string, down: number) => {
+    const p = at(id, down);
+    moveTo(p.x, p.y);
+  };
+
+  it("moves up a card when one from below it is held above it", () => {
+    draw(<Cut groups={groupsOf({ z: cards("abcdef") })} />);
+    expect(seen("z")).toBe("abcd|ef");
+    const p = press("f");
+    moveTo(p.x, p.y - 10);
+    expect(seen("z")).toBe("abcd|e*");
+    over("b", 0.1);
+    expect(seen("z")).toBe("a*bc|de");
+  });
+
+  it("moves down a card when one from above it is held below it", () => {
+    draw(<Cut groups={groupsOf({ z: cards("abcdef") })} />);
+    press("a");
+    over("f", 0.9);
+    expect(seen("z")).toBe("bcde|f*");
+  });
+
+  it("stands under the landing card that is the fourth, and above the one that is the fifth", () => {
+    draw(<Cut groups={groupsOf({ z: cards("abcdef") })} />);
+    press("f");
+    over("d", 0.1);
+    expect(seen("z")).toBe("abc*|de");
+    over("d", 0.9);
+    expect(seen("z")).toBe("abcd|*e");
+  });
+
+  it("appears in the group a fifth card is held over, and goes from the one it leaves with four", () => {
+    draw(<Cut groups={groupsOf({ y: cards("abcde"), z: cards("pqrs") })} />);
+    press("a");
+    over("q", 0.1);
+    expect(seen("y")).toBe("bcde");
+    expect(seen("z")).toBe("p*qr|s");
+  });
+
+  it("does not count a card held as a subtask, and counts a subtask pulled out", () => {
+    const sub = card("s", { parent: "a" });
+    draw(<Cut groups={groupsOf({ z: [card("a"), sub, ...cards("bcde")] })} />);
+    expect(seen("z")).toBe("asbcd|e");
+    press("s");
+    over("e", 0.9);
+    expect(seen("z")).toBe("abcd|e*");
+    over("c", 0.1);
+    expect(seen("z")).toBe("ab*c|de");
+  });
+
+  it("comes back to where it was when the card is let go by Escape", () => {
+    draw(<Cut groups={groupsOf({ z: cards("abcdef") })} />);
+    press("f");
+    over("b", 0.1);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(seen("z")).toBe("abcd|ef");
+  });
+});
+
 describe("the landing card of a parent", () => {
   const drawWith = (groups: BoardGroup<Meta>[], parents: Set<string>) =>
     draw(
@@ -359,6 +449,77 @@ describe("a drop on the Me board", () => {
     expect(provider.patchCard).not.toHaveBeenCalled();
     expect(provider.moveCard).not.toHaveBeenCalled();
     expect(props.reload).toHaveBeenCalled();
+  });
+
+  const planned = (...ids: string[]) => ids.map((id) => mine(id, { zone: "gray" }));
+  const drawn = () => [...document.querySelectorAll<HTMLElement>("[data-drag-row]")].map((e) => e.dataset.dragRow);
+
+  it("folds the planned band below its fourth task behind an arrow, and unfolds it", () => {
+    drawMe([...planned("a", "b", "c", "d", "e", "f"), ...["u1", "u2", "u3", "u4", "u5"].map((id) => mine(id))], {});
+    expect(drawn().filter((id) => id!.length === 1)).toEqual(["a", "b", "c", "d"]);
+    // Only the planned band folds.
+    expect(drawn()).toContain("u5");
+    const arrow = document.querySelector<HTMLButtonElement>(".zone-fold")!;
+    expect(arrow.title).toBe("Show 2 more");
+    act(() => arrow.click());
+    expect(drawn().filter((id) => id!.length === 1)).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(document.querySelector(".zone-fold")!.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("counts on into the green band, and folds all of that band's cards when they are all below", () => {
+    const green = ["x", "y", "z"].map((id) => mine(id, { zone: "green" }));
+    drawMe([...planned("a", "b", "c"), ...green], {});
+    expect(drawn()).toEqual(["a", "b", "c", "x"]);
+    expect(document.querySelector<HTMLElement>(".zone-fold")!.title).toBe("Show 2 more");
+    act(() => root!.unmount());
+    root = null;
+    drawMe([...planned("a", "b", "c", "d"), ...green], {});
+    expect(drawn()).toEqual(["a", "b", "c", "d"]);
+    const zones = document.querySelectorAll(".zone-area").length;
+    act(() => document.querySelector<HTMLButtonElement>(".zone-fold")!.click());
+    expect(drawn()).toEqual(["a", "b", "c", "d", "x", "y", "z"]);
+    expect(document.querySelectorAll(".zone-area").length).toBe(zones);
+    // Unfolded, the arrow stands below everything it unfolded.
+    const arrows = document.querySelectorAll(".zone-fold");
+    expect(arrows.length).toBe(1);
+    expect([...document.querySelectorAll("[data-drag-row], .zone-fold")].at(-1)).toBe(arrows[0]);
+  });
+
+  // The first card folded away shows through under the arrow, fading out: a
+  // hint that there is more, not a card to act on or to drop next to.
+  it("shows the next card under the arrow as a picture, from the green band too, and none once unfolded", () => {
+    drawMe(planned("a", "b", "c", "d", "e", "f"), {});
+    const peek = () => document.querySelector<HTMLElement>(".zone-peek");
+    expect(peek()!.textContent).toContain("e");
+    expect(peek()!.hasAttribute("inert")).toBe(true);
+    expect(peek()!.querySelector("[data-drag-row]")).toBeNull();
+    act(() => document.querySelector<HTMLButtonElement>(".zone-fold")!.click());
+    expect(peek()).toBeNull();
+    act(() => root!.unmount());
+    root = null;
+    drawMe([...planned("a", "b", "c", "d"), mine("x", { zone: "green" })], {});
+    expect(peek()!.textContent).toContain("x");
+    // In its own band: a green card never reads as a planned one.
+    expect(peek()!.closest(".zone-area")!.querySelector(".zone-spine")!.textContent).toBe(ZONES.green.spine);
+  });
+
+  it("draws no arrow for four planned tasks", () => {
+    drawMe(planned("a", "b", "c", "d"), {});
+    expect(document.querySelector(".zone-fold")).toBeNull();
+  });
+
+  it("lands a card dropped at the end of the folded band above the arrow, not behind what is folded", async () => {
+    const provider = { moveCard: vi.fn().mockResolvedValue(undefined), moveCardBefore: vi.fn().mockResolvedValue(undefined) };
+    drawMe(planned("a", "b", "c", "d", "e", "f"), provider);
+    const p = press("a");
+    moveTo(p.x, p.y + 10);
+    const d = at("d", 0.5);
+    moveTo(d.x, d.y + 200);
+    const ghost = document.querySelector("[data-drag-ghost]")!;
+    expect(ghost.compareDocumentPosition(document.querySelector(".zone-fold")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    release(d.x, d.y + 200);
+    await settle();
+    expect(provider.moveCard).toHaveBeenCalledWith("a", "d");
   });
 
   it("says so and reloads the board when that request fails", async () => {

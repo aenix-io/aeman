@@ -29,6 +29,8 @@ import { customerOptions, teamOptions } from "../filteroptions";
 import { bornCustomers, customerPasses, placerOf, sprintTeamOf } from "../ownership";
 import { useKeptCreated } from "../keptcreated";
 import { SprintChoiceDialog } from "./SprintChoiceDialog";
+import { ZoneDots } from "./ZoneCut";
+import { cutAfter, PLAN_SHOWN, PLAN_ZONES } from "../zonefold";
 import { SortableBoard, type BoardGroup, type DropResult } from "./SortableBoard";
 import { globalOrderFromGroups, afterIdFor, placeIn } from "./dndOrder";
 import { isSubtask, lastSubtaskOf, maySubtaskUnder, subtaskParent, subtaskShows } from "../subtasks";
@@ -2098,6 +2100,20 @@ export function TeamBoard({
 
       <SortableBoard<TeamMeta>
         groups={groups}
+        // Three dots after the first few tasks of a person's plan (zonefold.ts).
+        // Grouped by plan, the heads divide it already.
+        cutOf={(g, after) => {
+          const at = PLAN_ZONES.indexOf(g.meta.zone);
+          if (groupByParent || at < 0) {
+            return null;
+          }
+          const cut = cutAfter(
+            PLAN_ZONES.map((z) => after.cardsOf(cellKey(g.meta.engineer, z))),
+            PLAN_SHOWN,
+            after.nested,
+          );
+          return cut?.band === at ? { before: after.cardsOf(g.key)[cut.at]?.itemId ?? null, folded: false, node: <ZoneDots /> } : null;
+        }}
         isRecord={(c) => !!c.asOf}
         hasSubtasks={(c) => !groupByParent && (childrenOf.get(c.itemId) ?? []).length > 0}
         onDrop={groupByParent ? handleGroupedDrop : handleDrop}

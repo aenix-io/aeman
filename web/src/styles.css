@@ -865,6 +865,63 @@ body.board-dragging * {
   padding-bottom: 4px;
 }
 
+/* The cut after the first few tasks of the plan (zonefold.ts): the Me
+   board's fold arrow, the Team board's three dots, both in the middle. */
+.zone-fold {
+  align-self: stretch;
+  /* At the foot of a band taller than its cards. */
+  margin-top: auto;
+  display: flex;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  padding: 2px 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+.zone-fold:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--zone-accent) 12%, transparent);
+}
+/* Folded: the next card fades out under the arrow, and all of it unfolds. */
+.zone-folded {
+  position: relative;
+  padding-bottom: 8px;
+}
+.zone-peek {
+  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0.7), transparent 85%);
+  mask-image: linear-gradient(rgb(0 0 0 / 0.7), transparent 85%);
+}
+.zone-folded .zone-fold {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  align-items: flex-end;
+}
+.zone-folded .zone-fold:hover {
+  background: none;
+}
+.zone-fold svg {
+  transition: transform 0.12s;
+}
+.zone-fold svg.open {
+  transform: rotate(180deg);
+}
+.zone-dots {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  padding: 2px 0;
+}
+.zone-dots span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
 /* Keep "+ add" at the bottom of the zone when there is free space (e.g. an
    empty zone made tall by its spine label), without a gap when cards fill it. */
 .zone-cards > .add-card,
