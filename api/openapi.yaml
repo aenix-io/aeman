@@ -17,11 +17,13 @@ info:
     do are the fields a call means nothing without: a capacity's number.
 
 
-    Three headers belong to the middleware and are described here rather than
+    Four headers belong to the middleware and are described here rather than
     declared on an operation: `X-Aeman-Client` on a request keys echo
     suppression on the watch, `X-Aeman-As-Of` says the caller is looking at a
     past day, which refuses a WRITE to a card that day is over for, and
-    `X-Aeman-Stale` rides a READ answered from a cache being revalidated. They
+    `X-Aeman-Stale` rides a READ answered from a cache being revalidated, and
+    `X-Aeman-Seq` on the answer to a WRITE says where it stands among the
+    frames of the watch the same `X-Aeman-Client` holds (`WatchSeq`). They
     are the middleware's, so no operation declares them.
 servers:
   - url: /api/v1
@@ -2947,6 +2949,16 @@ components:
         - $ref: '#/components/schemas/QueueFrame'
         - $ref: '#/components/schemas/SyncErrorFrame'
         - $ref: '#/components/schemas/StatusFrame'
+    WatchSeq:
+      type: integer
+      format: int64
+      description: >-
+        The board's sequence number the frame was built at. The answer to a
+        write carries, in `X-Aeman-Seq`, the number the write took: a frame
+        numbered below it does not hold the write, so a client that shows its
+        own change at once lists the board again rather than apply it. The
+        numbers only grow, over a restart of the server too; other kinds of
+        frames may carry one as well.
     CardFrame:
       type: object
       description: >-
@@ -2961,6 +2973,8 @@ components:
         kind:
           type: string
           enum: [Card]
+        seq:
+          $ref: '#/components/schemas/WatchSeq'
         object:
           $ref: '#/components/schemas/Card'
     SprintFrame:
@@ -2977,6 +2991,8 @@ components:
         kind:
           type: string
           enum: [Sprint]
+        seq:
+          $ref: '#/components/schemas/WatchSeq'
         object:
           $ref: '#/components/schemas/Sprint'
     OrderingFrame:
@@ -2989,6 +3005,8 @@ components:
         kind:
           type: string
           enum: [Ordering]
+        seq:
+          $ref: '#/components/schemas/WatchSeq'
         object:
           $ref: '#/components/schemas/Ordering'
     PresenceFrame:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { clientId, fetchConfig, fetchHealth, type AppConfig } from "./api/client";
+import { clientId, fetchConfig, fetchHealth, writtenSeq, type AppConfig } from "./api/client";
 import { ApiError, apiProvider } from "./providers/api/apiProvider";
 import { guardSignedOut } from "./session";
 import { mergeCardLists } from "./cardmerge";
@@ -45,6 +45,7 @@ import {
   type ViewMode,
 } from "./viewquery";
 import { inOrderProvider } from "./providers/inorder";
+import { frameGate } from "./framegate";
 import { frozenProvider } from "./providers/frozen";
 import { todayIso, setBoardTimezone } from "./date";
 import { doneAtAfter } from "./stages";
@@ -1501,15 +1502,8 @@ export function App() {
         return;
       }
       if (frame.kind === "Ordering") {
-        // Every move anyone makes sends the whole board's order, and the
-        // server never sends this tab its own. One sent for somebody else's
-        // move while this tab's is still on its way does not hold it: applied,
-        // it puts the card just dropped back where it stood, for good. The
-        // board is listed again instead, once this tab's writes are answered.
-        if (inOrder.busy()) {
-          reloadRef.current();
-          return;
-        }
+        // Every move anyone makes sends the whole board's order. One that does
+        // not hold this tab's own last write never gets here (framegate.ts).
         reorderCards(frame.object.spec.uids);
         // The whole board's order: what the Backlog sorts by (K14) — a plan
         // item moved on the Strategy board takes its tasks with it.
@@ -1526,6 +1520,13 @@ export function App() {
         setPresenceMap((cur) => presenceAfter(cur, { login, card, client }));
       }
     };
+    const gate = frameGate({
+      apply: applyFrame,
+      relist: () => reloadRef.current(),
+      busy: inOrder.busy,
+      idle: inOrder.idle,
+      written: writtenSeq,
+    });
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     // Scope the watch to the active view: Me watches its day selection, Team
     // watches every card of the teams it shows, whatever day it lands on. A
@@ -1535,13 +1536,13 @@ export function App() {
     // (viewquery.viewPath), so a socket and the listing beside it address the
     // same board. One socket per selector, kept in step by watch.ts, which
     // also answers a watch the server ended for falling behind (G85).
-    return openWatches({
+    const closeWatches = openWatches({
       urls: watchKey.split("|").map((key) => {
         const path = viewPath(key, "watch");
         const sep = path.includes("?") ? "&" : "?";
         return `${proto}//${window.location.host}/api/v1${path}${sep}client=${clientId}`;
       }),
-      onFrame: applyFrame,
+      onFrame: gate.take,
       relist: () => reloadRef.current(),
       // A fresh connection replays the presence and queue snapshots; drop
       // stale marks (the queue may have drained while we were away).
@@ -1550,6 +1551,10 @@ export function App() {
         queuePendingSync(0);
       },
     });
+    return () => {
+      gate.close();
+      closeWatches();
+    };
   }, [
     boardLoaded,
     authenticated,

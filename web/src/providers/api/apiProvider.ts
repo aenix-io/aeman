@@ -5,7 +5,7 @@
 
 import createClient from "openapi-fetch";
 
-import { clientId } from "../../api/client";
+import { clientId, noteWritten } from "../../api/client";
 import { resolveCardId } from "../../api/pending";
 import type { CardLink } from "../../links";
 import {
@@ -178,6 +178,8 @@ client.use({
     return request;
   },
   async onResponse({ response }) {
+    // Refused or not: a refusal may come after part of the write was made.
+    noteWritten(response);
     // A refusal is raised here rather than returned as `{error}` for the
     // caller to unwrap: a method that answers void has nothing to unwrap, and
     // the unwrap somebody forgets is the one that swallows the 401 the

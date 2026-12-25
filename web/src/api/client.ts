@@ -12,6 +12,14 @@ export const clientId: string =
     ? crypto.randomUUID()
     : `c-${Math.random().toString(36).slice(2)}`;
 
+/** The server's number of this tab's last answered write (X-Aeman-Seq, G100):
+ *  a watch frame numbered below it was built without that write. */
+let lastWrite = 0;
+export const writtenSeq = (): number => lastWrite;
+export function noteWritten(res: Pick<Response, "headers">): void {
+  lastWrite = Math.max(lastWrite, Number(res.headers.get("X-Aeman-Seq")) || 0);
+}
+
 export interface AppConfig {
   mode: string;
   version: string;
