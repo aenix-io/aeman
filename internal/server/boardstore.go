@@ -26,6 +26,8 @@ type watchFrame struct {
 	Type   string `json:"type"` // ADDED | MODIFIED | DELETED
 	Kind   string `json:"kind"` // Card | Sprint | Ordering
 	Object any    `json:"object,omitempty"`
+	// Seq is the board's sequence number the frame was built at (G100).
+	Seq int64 `json:"seq,omitempty"`
 }
 
 // subscription is one watch connection's registration: the client id for echo
@@ -48,6 +50,11 @@ type subscription struct {
 	// with a 410 rather than leave the client on a board missing a change.
 	overflowed atomic.Bool
 	gone       chan struct{}
+	// entry is the board watched, whose number each frame carries, and wrote
+	// the number of the last change this client made itself (G100). Both are
+	// read and written under entry.mu.
+	entry *boardEntry
+	wrote int64
 }
 
 // watchBuffer is how many frames wait for a slow watcher. It sizes the
@@ -248,8 +255,12 @@ func (sub *subscription) view(b board.Board) board.Board {
 }
 
 // send marshals and delivers one frame. A subscriber too slow to take it is
-// ended with a 410 and re-lists (sendRaw, G85).
+// ended with a 410 and re-lists (sendRaw, G85). The caller holds the
+// entry's mu.
 func (sub *subscription) send(frame watchFrame) {
+	if sub.entry != nil {
+		frame.Seq = sub.entry.seq
+	}
 	data, err := json.Marshal(frame)
 	if err != nil {
 		return
@@ -374,8 +385,10 @@ type boardEntry struct {
 	// loadMu serializes full backend loads so concurrent cache misses (e.g. a
 	// burst of parallel mutations right after an invalidation) share one upstream
 	// fetch instead of stampeding GitHub.
-	loadMu   sync.Mutex
-	board    board.Board
+	loadMu sync.Mutex
+	board  board.Board
+	// seq numbers the changes announced on the watch (G100, watchseq.go).
+	seq      int64
 	loadedAt time.Time
 	loaded   bool
 	// watchers is the subscription set; each carries its own scope and echo
@@ -714,6 +727,7 @@ func detachedCards(cards []board.Card) []board.Card {
 // card gone from the board is the exception: the author is told it too (G87),
 // since a frame sent mid-action may have told them the card was still there.
 func (e *boardEntry) cardChanged(origin string, c board.Card, verb string) {
+	e.changed(origin)
 	// Every card write can move a number beside a person — its size, who it
 	// is on, whether it is still open, which week it waits in — and the
 	// numbers are summed over cards this watcher may never be sent. So the
@@ -948,6 +962,7 @@ func tombstone(id string) apiserver.Card {
 // scoped memberships it may have shifted. The caller holds e.mu with the
 // cached pointer already updated.
 func (e *boardEntry) sprintChanged(origin, team string) {
+	e.changed(origin)
 	st := e.board.SprintStates[team]
 	// Shaped exactly as the listing shapes it: a client merges this frame
 	// into the state it holds, so a field the frame leaves out is a field the
@@ -968,6 +983,7 @@ func (e *boardEntry) sprintChanged(origin, team string) {
 // orderingChanged announces the board's new manual order. The caller holds
 // e.mu with the cache already reordered; membership is unaffected.
 func (e *boardEntry) orderingChanged(origin string) {
+	e.changed(origin)
 	for sub := range e.watchers {
 		if !sub.resources["ordering"] || (origin != "" && sub.clientID == origin) {
 			continue
@@ -1144,6 +1160,7 @@ func (s *boardStore) entry(key string) *boardEntry {
 			watchers: map[*subscription]struct{}{},
 			presence: map[string]presenceEntry{},
 			member:   s.member,
+			seq:      nextSeq(0),
 		}
 		s.entries[key] = e
 	}
@@ -1171,6 +1188,7 @@ func (s *boardStore) subscribeAs(key, clientID string, sel *apiserver.Selector, 
 		resources: resources,
 		members:   map[string]bool{},
 		rights:    rights,
+		entry:     e,
 	}
 	e.mu.Lock()
 	if sel != nil && e.loaded {

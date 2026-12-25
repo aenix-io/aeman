@@ -2,6 +2,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RELEASE_WAIT } from "../dragdrop";
 import { SortableBoard, type BoardGroup } from "./SortableBoard";
 import { MeBoard } from "./MeBoard";
 import type { Board, Card, Provider } from "../providers/types";
@@ -129,6 +130,24 @@ describe("a drag on the day boards, driven by the pointer", () => {
     expect(document.body.classList.contains("board-dragging")).toBe(false);
   });
 
+  // Reported 2026-12-25: a quick drag on a busy page went back with nothing
+  // written. The whole gesture was over before the page drew the lift, and
+  // the places were measured only then.
+  it("drops a card flung faster than the page draws", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ y: [card("a"), card("b")], z: [card("c")] })} onDrop={onDrop} />);
+    const from = at("a");
+    const to = at("c", 0.1);
+    act(() => {
+      document.querySelector('[data-drag-row="a"]')!.dispatchEvent(pointer("pointerdown", from.x, from.y));
+      window.dispatchEvent(pointer("pointermove", to.x, to.y));
+      window.dispatchEvent(pointer("pointerup", to.x, to.y, 0));
+    });
+    expect(onDrop).toHaveBeenCalledOnce();
+    expect(onDrop.mock.calls[0][0].groups.map((g: { ids: string[] }) => g.ids)).toEqual([["b"], ["a", "c"]]);
+    expect(document.body.classList.contains("board-dragging")).toBe(false);
+  });
+
   // Reported on the live board (2026-12-14): a card lifted and not moved yet
   // vanished — taken out of the list with no landing card drawn anywhere.
   // Where no drop would happen (not moved yet, its own place, a place it may
@@ -219,15 +238,38 @@ describe("a drag on the day boards, driven by the pointer", () => {
     expect(onDrop).not.toHaveBeenCalled();
   });
 
-  it("is cancelled when the button was let go outside the window (a move with no button held)", () => {
+  it("is cancelled when the button was let go outside the window: a move with no button held and no release after it", () => {
     const onDrop = vi.fn();
     draw(<Plain groups={groupsOf({ z: [card("a"), card("b"), card("c")] })} onDrop={onDrop} />);
-    press("a");
-    moveTo(20, 30);
-    moveTo(20, 140, 0);
+    vi.useFakeTimers();
+    try {
+      press("a");
+      moveTo(20, 30);
+      moveTo(20, 140, 0);
+      act(() => void vi.advanceTimersByTime(RELEASE_WAIT));
+    } finally {
+      vi.useRealTimers();
+    }
     expect(document.body.classList.contains("board-dragging")).toBe(false);
     release(20, 140);
     expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  // The drags that went back on the live board (2026-12-25): Firefox said
+  // "no button held" in a move of its own ahead of the release.
+  it("drops the card when a move with no button held comes ahead of the release", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ y: [card("a"), card("b")], z: [card("c")] })} onDrop={onDrop} />);
+    const from = at("a");
+    press("a");
+    moveTo(from.x, from.y + 6);
+    const to = at("c", 0.1);
+    moveTo(to.x, to.y);
+    moveTo(to.x, to.y, 0);
+    release(to.x, to.y);
+    expect(onDrop).toHaveBeenCalledOnce();
+    expect(onDrop.mock.calls[0][0].toMeta).toEqual(onDrop.mock.calls[0][0].groups[1].meta);
+    expect(onDrop.mock.calls[0][0].groups[1].ids).toContain("a");
   });
 
   it("draws every live card as a focusable draggable, and a record as one that is not", () => {

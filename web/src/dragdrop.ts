@@ -25,6 +25,10 @@ import { AIM_SLACK } from "./strategy";
  *  a press that stays put is a click. */
 export const DRAG_SLOP = 4;
 
+/** How long a press waits for its release (ms) after a move that says no
+ *  button is held. */
+export const RELEASE_WAIT = 1000;
+
 /** Where across a row its RIGHT part begins, as a fraction of its width:
  *  held there, the card goes UNDER that row — the reach to the right that
  *  has always meant "make it a subtask" on these boards. */
@@ -330,8 +334,8 @@ type PointerLike = Event & { clientX: number; clientY: number; buttons?: number 
 /** trackPointer follows one press from its pointerdown (down) on the given
  *  target (the window): a click while the pointer stays within DRAG_SLOP,
  *  else a drag — start, moves, then drop on release or cancel on Escape or
- *  pointercancel — or on a move with no button held, a release off the
- *  window. Escape is caught before anything else on the page hears it.
+ *  pointercancel — or RELEASE_WAIT after a move with no button held whose
+ *  release never came, let go off the window. Escape is caught before anything else on the page hears it.
  *  While pressed the browser's own drag of an image or link
  *  is refused, a drag selects no text, and the click a browser sends after
  *  a drag is let go is swallowed. Returns a function that ends the press
@@ -345,16 +349,22 @@ export function trackPointer(
   const y0 = down.clientY;
   let moved = false;
   const at = (e: Event): Point => ({ x: (e as PointerLike).clientX, y: (e as PointerLike).clientY });
+  let lost: ReturnType<typeof setTimeout> | undefined;
+  const far = (p: Point) => Math.abs(p.x - x0) >= DRAG_SLOP || Math.abs(p.y - y0) >= DRAG_SLOP;
   const onMove = (e: Event) => {
-    // No button held: it was let go where the page could not see it (off
-    // the window) — the press is over.
+    // No button held: let go. Firefox may say so in a move of its own ahead
+    // of the release (83 ms, recorded on a busy page), so this is not yet a
+    // release the page could not see (off the window): the press stands still
+    // and waits for it, and only ends with nothing dropped if none comes.
     if ((e as PointerLike).buttons === 0) {
-      onCancel();
+      lost ??= setTimeout(onCancel, RELEASE_WAIT);
       return;
     }
+    clearTimeout(lost);
+    lost = undefined;
     const p = at(e);
     if (!moved) {
-      if (Math.abs(p.x - x0) < DRAG_SLOP && Math.abs(p.y - y0) < DRAG_SLOP) {
+      if (!far(p)) {
         return;
       }
       moved = true;
@@ -370,6 +380,8 @@ export function trackPointer(
     }
   };
   const end = () => {
+    clearTimeout(lost);
+    target.removeEventListener("pointerdown", onDown, true);
     target.removeEventListener("pointermove", onMove);
     target.removeEventListener("pointerup", onUp);
     target.removeEventListener("pointercancel", onCancel);
@@ -388,12 +400,19 @@ export function trackPointer(
   };
   const onUp = (e: Event) => {
     end();
+    const p = at(e);
     if (!moved) {
-      h.click?.();
-      return;
+      if (!far(p)) {
+        h.click?.();
+        return;
+      }
+      // Let go far from the press with no move seen in between: a drag all
+      // the same.
+      moved = true;
+      h.start(p);
     }
     swallowClick();
-    h.drop(at(e));
+    h.drop(p);
   };
   const onCancel = () => {
     end();
@@ -410,6 +429,13 @@ export function trackPointer(
       onCancel();
     }
   };
+  // Another press while the release is awaited: it was lost.
+  const onDown = () => {
+    if (lost !== undefined) {
+      onCancel();
+    }
+  };
+  target.addEventListener("pointerdown", onDown, true);
   target.addEventListener("pointermove", onMove);
   target.addEventListener("pointerup", onUp);
   target.addEventListener("pointercancel", onCancel);

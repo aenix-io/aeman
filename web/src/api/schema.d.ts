@@ -1301,12 +1301,18 @@ export interface components {
         };
         /** @description One frame of the watch stream. No operation references it — a WebSocket upgrade has no response body to describe — but a client applying the stream needs the shapes, so they are stated here. */
         WatchFrame: components["schemas"]["CardFrame"] | components["schemas"]["SprintFrame"] | components["schemas"]["OrderingFrame"] | components["schemas"]["PresenceFrame"] | components["schemas"]["BoardFrame"] | components["schemas"]["LoadFrame"] | components["schemas"]["SyncFrame"] | components["schemas"]["QueueFrame"] | components["schemas"]["SyncErrorFrame"] | components["schemas"]["StatusFrame"];
+        /**
+         * Format: int64
+         * @description The board's sequence number the frame was built at. The answer to a write carries, in `X-Aeman-Seq`, the number the write took: a frame numbered below it does not hold the write, so a client that shows its own change at once lists the board again rather than apply it. The numbers only grow, over a restart of the server too; other kinds of frames may carry one as well.
+         */
+        WatchSeq: number;
         /** @description A card changed. On a SCOPED subscription the verb is about the SELECTION: a card entering it arrives as ADDED and one leaving it as DELETED, whatever became of the card itself. */
         CardFrame: {
             /** @enum {string} */
             type: "ADDED" | "MODIFIED" | "DELETED";
             /** @enum {string} */
             kind: "Card";
+            seq?: components["schemas"]["WatchSeq"];
             object: components["schemas"]["Card"];
         };
         /** @description A team's sprint pointer moved. It is shaped exactly as the listing shapes it, because a client merges the frame into what it holds: a field the frame left out would be a field the client LOSES. */
@@ -1315,6 +1321,7 @@ export interface components {
             type: "MODIFIED";
             /** @enum {string} */
             kind: "Sprint";
+            seq?: components["schemas"]["WatchSeq"];
             object: components["schemas"]["Sprint"];
         };
         OrderingFrame: {
@@ -1322,6 +1329,7 @@ export interface components {
             type: "MODIFIED";
             /** @enum {string} */
             kind: "Ordering";
+            seq?: components["schemas"]["WatchSeq"];
             object: components["schemas"]["Ordering"];
         };
         PresenceFrame: {
