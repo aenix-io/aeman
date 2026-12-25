@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   aimAt,
   applySlot,
   resolveDrop,
   trackPointer,
+  RELEASE_WAIT,
   DRAG_SLOP,
   INTO_LINE,
   INTO_SLACK,
@@ -445,25 +446,87 @@ describe("a press whose button was let go where the page could not see it", () =
   const pointer = (type: string, x: number, y: number, buttons?: number) =>
     Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, buttons });
 
-  it("cancels a drag on the first move with no button held", () => {
+  const handlers = () => ({ start: vi.fn(), move: vi.fn(), drop: vi.fn(), cancel: vi.fn(), click: vi.fn() });
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  // Recorded in Firefox on the live board (2026-12-25): the move with no
+  // button held came 83 ms BEFORE the release it belongs to. Read as a lost
+  // release, it cancelled the drag and the card went back.
+  it("drops where it is let go when a move with no button held comes just before the release", () => {
     const target = new EventTarget();
-    const h = { start: vi.fn(), move: vi.fn(), drop: vi.fn(), cancel: vi.fn(), click: vi.fn() };
+    const h = handlers();
+    trackPointer({ clientX: 226, clientY: 355 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 226, 359, 1));
+    target.dispatchEvent(pointer("pointermove", 214, 842, 1));
+    target.dispatchEvent(pointer("pointermove", 214, 841, 0));
+    vi.advanceTimersByTime(83);
+    target.dispatchEvent(pointer("pointerup", 214, 841, 0));
+    vi.advanceTimersByTime(RELEASE_WAIT * 2);
+    expect(h.drop).toHaveBeenCalledExactlyOnceWith({ x: 214, y: 841 });
+    expect(h.cancel).not.toHaveBeenCalled();
+  });
+
+  it("cancels a drag whose release never comes, and does not follow the pointer meanwhile", () => {
+    const target = new EventTarget();
+    const h = handlers();
     trackPointer({ clientX: 0, clientY: 0 }, h, target);
     target.dispatchEvent(pointer("pointermove", 0, 20, 1));
     target.dispatchEvent(pointer("pointermove", 0, 40, 0));
-    target.dispatchEvent(pointer("pointerup", 0, 40, 0));
+    vi.advanceTimersByTime(RELEASE_WAIT / 2);
+    target.dispatchEvent(pointer("pointermove", 0, 60, 0)); // does not start the wait anew
+    expect(h.cancel).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(RELEASE_WAIT / 2);
     expect(h.cancel).toHaveBeenCalledOnce();
+    target.dispatchEvent(pointer("pointerup", 0, 60, 0));
     expect(h.move).not.toHaveBeenCalled();
     expect(h.drop).not.toHaveBeenCalled();
   });
 
-  it("ends a press that never became a drag, with no click", () => {
+  it("cancels at once on the next press: the release of the last one was lost", () => {
     const target = new EventTarget();
-    const h = { start: vi.fn(), move: vi.fn(), drop: vi.fn(), cancel: vi.fn(), click: vi.fn() };
+    const h = handlers();
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 0, 20, 1));
+    target.dispatchEvent(pointer("pointermove", 0, 40, 0));
+    target.dispatchEvent(pointer("pointerdown", 0, 50, 1));
+    target.dispatchEvent(pointer("pointerup", 0, 50, 0));
+    expect(h.cancel).toHaveBeenCalledOnce();
+    expect(h.drop).not.toHaveBeenCalled();
+  });
+
+  it("goes on with the drag when the button turns out to be held", () => {
+    const target = new EventTarget();
+    const h = handlers();
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 0, 20, 1));
+    target.dispatchEvent(pointer("pointermove", 0, 30, 0));
+    target.dispatchEvent(pointer("pointermove", 0, 40, 1));
+    vi.advanceTimersByTime(RELEASE_WAIT * 2);
+    expect(h.move).toHaveBeenLastCalledWith({ x: 0, y: 40 });
+    expect(h.cancel).not.toHaveBeenCalled();
+  });
+
+  it("ends a press that never became a drag and whose release never comes, with no click", () => {
+    const target = new EventTarget();
+    const h = handlers();
+    trackPointer({ clientX: 0, clientY: 0 }, h, target);
+    target.dispatchEvent(pointer("pointermove", 0, 40, 0));
+    vi.advanceTimersByTime(RELEASE_WAIT);
+    target.dispatchEvent(pointer("pointerup", 0, 40, 0));
+    for (const f of [h.start, h.click, h.cancel, h.drop]) {
+      expect(f).not.toHaveBeenCalled();
+    }
+  });
+
+  it("drops a flick whose only moves came with no button held: let go far from the press is no click", () => {
+    const target = new EventTarget();
+    const h = handlers();
     trackPointer({ clientX: 0, clientY: 0 }, h, target);
     target.dispatchEvent(pointer("pointermove", 0, 40, 0));
     target.dispatchEvent(pointer("pointerup", 0, 40, 0));
-    expect(h.start).not.toHaveBeenCalled();
+    expect(h.start).toHaveBeenCalledOnce();
+    expect(h.drop).toHaveBeenCalledExactlyOnceWith({ x: 0, y: 40 });
     expect(h.click).not.toHaveBeenCalled();
   });
 
