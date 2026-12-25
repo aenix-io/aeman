@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { flushSync } from "react-dom";
 import type { Card as CardModel } from "../providers/types";
 import { subtaskParent } from "../subtasks";
 import {
@@ -630,12 +631,17 @@ export function SortableBoard<Meta>({
         document.body.classList.add("board-dragging");
         window.addEventListener("scroll", f.onScroll, true);
         f.frame = requestAnimationFrame(() => edgeScroll(f));
-        setLift(l);
-        // The landing card stands at the card's own place from the lift on,
-        // before the pointer has named any other.
-        const ctx = context(l);
-        setLandingAt(homeOf(ctx.groups, l.from, l.id, ctx.parentOf));
-        live.current.onDragActiveCard?.(id);
+        // Drawn at once, not when the page gets to it: the places are measured
+        // once the lift is drawn (the layout effect below), and a card let go
+        // before that had nowhere to land and went back.
+        flushSync(() => {
+          setLift(l);
+          // The landing card stands at the card's own place from the lift on,
+          // before the pointer has named any other.
+          const ctx = context(l);
+          setLandingAt(homeOf(ctx.groups, l.from, l.id, ctx.parentOf));
+          live.current.onDragActiveCard?.(id);
+        });
       },
       move: (p) => {
         f.pointer = p;

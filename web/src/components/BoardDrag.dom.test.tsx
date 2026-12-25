@@ -129,6 +129,24 @@ describe("a drag on the day boards, driven by the pointer", () => {
     expect(document.body.classList.contains("board-dragging")).toBe(false);
   });
 
+  // Reported 2026-12-25: a quick drag on a busy page went back with nothing
+  // written. The whole gesture was over before the page drew the lift, and
+  // the places were measured only then.
+  it("drops a card flung faster than the page draws", () => {
+    const onDrop = vi.fn();
+    draw(<Plain groups={groupsOf({ y: [card("a"), card("b")], z: [card("c")] })} onDrop={onDrop} />);
+    const from = at("a");
+    const to = at("c", 0.1);
+    act(() => {
+      document.querySelector('[data-drag-row="a"]')!.dispatchEvent(pointer("pointerdown", from.x, from.y));
+      window.dispatchEvent(pointer("pointermove", to.x, to.y));
+      window.dispatchEvent(pointer("pointerup", to.x, to.y, 0));
+    });
+    expect(onDrop).toHaveBeenCalledOnce();
+    expect(onDrop.mock.calls[0][0].groups.map((g: { ids: string[] }) => g.ids)).toEqual([["b"], ["a", "c"]]);
+    expect(document.body.classList.contains("board-dragging")).toBe(false);
+  });
+
   // Reported on the live board (2026-12-14): a card lifted and not moved yet
   // vanished — taken out of the list with no landing card drawn anywhere.
   // Where no drop would happen (not moved yet, its own place, a place it may
