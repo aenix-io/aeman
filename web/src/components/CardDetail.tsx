@@ -930,7 +930,13 @@ export function CardDetail({
   return (
     <div
       className="drawer-backdrop"
-      onClick={onClose}
+      // The second click of a double click on a card lands here, on the
+      // drawer its first click has just opened: it does not close it.
+      onClick={(e) => {
+        if (e.detail < 2) {
+          onClose();
+        }
+      }}
       ref={backdropRef}
       tabIndex={-1}
       onKeyDown={(e) => {
