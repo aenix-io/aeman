@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { clickOn, presenceAfter, selectedByOf } from "./presence";
@@ -68,5 +70,28 @@ describe("a click on a card", () => {
 
   it("opens the card that is already selected", () => {
     expect(clickOn(true)).toBe("open");
+  });
+});
+
+// A card somebody else selected must not pass for one's own (2026-12-28): the
+// two were drawn alike, so the first click on such a card, which only
+// selects it, changed nothing on the screen and read as a click lost.
+describe("how a selection of somebody else's is drawn", () => {
+  const css = readFileSync(fileURLToPath(new URL("./styles.css", import.meta.url)), "utf8");
+  /** The declarations of the rules whose selector list names `selector`. */
+  const rule = (selector: string) =>
+    [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => m[1].split(",").some((x) => x.trim() === selector))
+      .map((m) => m[2].trim())
+      .join("\n");
+
+  it.each(["card", "group-head"])("draws a %s they selected paler than the reader's own, which wins where both did", (kind) => {
+    const own = rule(`.${kind}-selected`);
+    const theirs = rule(`.${kind}-peer-selected:where(:not(.${kind}-selected))`);
+    expect(own).toContain("border-color: var(--accent);");
+    expect(theirs).toMatch(/border-color: color-mix\(in srgb, var\(--accent\) \d+%, var\(--card-border\)\);/);
+    expect(theirs).not.toContain("box-shadow");
+    // No other rule draws it, whoever else selected the card.
+    expect(rule(`.${kind}-peer-selected`)).toBe("");
   });
 });
